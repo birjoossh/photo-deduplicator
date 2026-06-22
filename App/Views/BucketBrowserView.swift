@@ -109,14 +109,55 @@ struct BucketRow: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(bucket.title).font(.headline)
-                Text("\(bucket.assetCount) photos").font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text("\(bucket.assetCount) photos").font(.subheadline).foregroundStyle(.secondary)
+                    scanStatusBadge
+                }
             }
             Spacer()
-            Text(ByteFormat.string(bucket.totalBytes))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(.secondary)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(ByteFormat.string(bucket.totalBytes))
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                reclaimableLabel
+            }
         }
         .padding(.vertical, 2)
+    }
+
+    /// Compact scan-status badge. Hidden for .notScanned to keep rows clean.
+    @ViewBuilder
+    private var scanStatusBadge: some View {
+        switch bucket.scanStatus {
+        case .notScanned:
+            EmptyView()
+        case .scanning:
+            Label("Scanning", systemImage: "arrow.clockwise")
+                .font(.caption2.bold())
+                .foregroundStyle(.blue)
+        case .scanned:
+            Label("Scanned", systemImage: "checkmark.circle.fill")
+                .font(.caption2)
+                .foregroundStyle(.green)
+        }
+    }
+
+    /// Shows estimated reclaimable space after scan, or "—" placeholder (TDS-204).
+    @ViewBuilder
+    private var reclaimableLabel: some View {
+        if bucket.scanStatus == .scanned, let reclaimable = bucket.reclaimableBytes {
+            Text("~\(ByteFormat.string(reclaimable)) reclaimable")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.orange)
+        } else if bucket.scanStatus == .scanned {
+            Text("~0 reclaimable")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        } else {
+            Text("—")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
     }
 }
 

@@ -219,3 +219,7 @@ v1 is ready for implementation when:
 - **REQ-117** Thresholds and quality bars are defined well enough that engineers or agents do not invent product behavior.
 - **REQ-118** Permission, failure, and paywall states are explicitly designed.
 - **REQ-119** Trust language is reviewed alongside the actual UX.
+
+## 16. User feedback
+- **REQ-126** Continue to identify screenshots and large videos by default (preserving REQ-066 and REQ-081), but make this behavior user-configurable so the user can choose whether to include them.
+- **REQ-127** When the user open the app, loading of photos is very slow. Show the pics as it is loaded rather than waiting for whole batch to finish. 

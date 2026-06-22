@@ -5,6 +5,8 @@ struct SettingsView: View {
     @EnvironmentObject private var libraryVM: LibraryViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var showPaywall = false
+    // TDS-208, REQ-126: junk detection toggle backed by AppSettings / UserDefaults.
+    @State private var junkDetectionEnabled: Bool = AppSettings.junkDetectionEnabled
 
     var body: some View {
         NavigationStack {
@@ -35,6 +37,26 @@ struct SettingsView: View {
                             UIApplication.shared.open(url)
                         }
                     }
+                }
+
+                Section {
+                    Toggle(isOn: $junkDetectionEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Screenshot & Video Detection")
+                            Text("Find screenshots and large videos for cleanup")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .onChange(of: junkDetectionEnabled) { _, newValue in
+                        AppSettings.junkDetectionEnabled = newValue
+                    }
+                } header: {
+                    Text("Detection")
+                } footer: {
+                    Text("When off, only duplicate photos are detected. Screenshots and large videos are not flagged. All analysis remains on-device.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section {

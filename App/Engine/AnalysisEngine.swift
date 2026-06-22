@@ -94,6 +94,8 @@ struct AnalysisEngine: Sendable {
     ///
     /// - Parameters:
     ///   - assets: The assets to analyze.
+    ///   - junkDetectionEnabled: When false, screenshot and large-video junk groups are
+    ///     suppressed entirely. Duplicate detection is unaffected (TDS-208, REQ-126).
     ///   - telemetry: Optional telemetry recorder.
     ///   - progress: Progress callback fired after each asset is analyzed.
     ///   - isCancelled: Cancellation check polled throughout the pipeline.
@@ -103,12 +105,18 @@ struct AnalysisEngine: Sendable {
     ///     from the just-finalized cluster. The callback must be thread-safe.
     func scan(
         assets: [AssetSummary],
+        junkDetectionEnabled: Bool = true,
         telemetry: Telemetry? = nil,
         progress: @Sendable (Progress) -> Void = { _ in },
         isCancelled: @Sendable () -> Bool = { false },
         onClusterFinalized: (@Sendable ([ReviewGroup]) -> Void)? = nil
     ) async -> ScanResult {
+        // TDS-201, TDS-202: Sort ascending by creationDate before ingest.
+        // DuplicateClusterer uses its own ascending sort internally, but for the
+        // progressive finalization rule we need ascending order in the ingest loop
+        // so scanHead advances monotonically and the TDS-202 time-window check is correct.
         let images = assets.filter { $0.mediaKind == .image }
+            .sorted { $0.creationDate < $1.creationDate }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.id, $0) })
 
         // Stage 0/1 ingest: dHash + quality per image (reusing fresh cache rows).
@@ -116,41 +124,116 @@ struct AnalysisEngine: Sendable {
         var fingerprints: [AssetFingerprint] = []
         var quality: [String: Double] = [:]
         var freshEntries: [CachedAnalysis] = []
+        // Track which cluster member-sets have already been emitted mid-ingest (TDS-202).
+        // Keyed by sorted, joined member IDs for deterministic identity.
+        var emittedClusterKeys: Set<String> = []
 
+        let totalImages = images.count
         var analyzed = 0
-        for asset in images {
-            if isCancelled() { return .empty }
-            analyzed += 1
-            progress(Progress(analyzed: analyzed, total: images.count))
+        let subBatchSize = StreamingConfig.ingestSubBatchSize
 
-            if let row = cachedRows[asset.id], row.modificationDate == asset.modificationDate {
-                fingerprints.append(fingerprint(asset, hash: row.dHash))
-                quality[asset.id] = row.quality
-                telemetry?.recordReused()
-                continue
-            }
+        // Process in ascending-date sub-batches of `ingestSubBatchSize` (TDS-201).
+        // After each sub-batch, cluster accumulated fingerprints and emit finalizable
+        // clusters using the burst-safe time-window rule (TDS-202).
+        var batchStart = 0
+        while batchStart < images.count {
+            let batchEnd = min(batchStart + subBatchSize, images.count)
+            let batch = images[batchStart..<batchEnd]
 
-            guard let image = await thumbnailLoader.grayscaleThumbnail(for: asset.id) else {
+            // Ingest this sub-batch.
+            for asset in batch {
+                if isCancelled() { return .empty }
+                analyzed += 1
+                progress(Progress(analyzed: analyzed, total: totalImages))
+
+                if let row = cachedRows[asset.id], row.modificationDate == asset.modificationDate {
+                    fingerprints.append(fingerprint(asset, hash: row.dHash))
+                    quality[asset.id] = row.quality
+                    telemetry?.recordReused()
+                    continue
+                }
+
+                guard let image = await thumbnailLoader.grayscaleThumbnail(for: asset.id) else {
+                    telemetry?.recordFresh()
+                    continue
+                }
+                let hash = DHash.compute(image)
+                let q = QualityScore.score(image: image, pixelWidth: asset.pixelWidth, pixelHeight: asset.pixelHeight)
+                fingerprints.append(fingerprint(asset, hash: hash.value))
+                quality[asset.id] = q
+                freshEntries.append(CachedAnalysis(
+                    id: asset.id, dHash: hash.value, quality: q,
+                    featurePrintData: nil,
+                    junkFlags: junkFlags(for: asset),
+                    modificationDate: asset.modificationDate
+                ))
                 telemetry?.recordFresh()
-                continue
             }
-            let hash = DHash.compute(image)
-            let q = QualityScore.score(image: image, pixelWidth: asset.pixelWidth, pixelHeight: asset.pixelHeight)
-            fingerprints.append(fingerprint(asset, hash: hash.value))
-            quality[asset.id] = q
-            freshEntries.append(CachedAnalysis(
-                id: asset.id, dHash: hash.value, quality: q,
-                featurePrintData: nil,
-                junkFlags: junkFlags(for: asset),
-                modificationDate: asset.modificationDate
-            ))
-            telemetry?.recordFresh()
+
+            // Mid-ingest progressive emission: only if there is a next batch to process
+            // AND progressive results are enabled. On the final sub-batch we fall through
+            // to the post-loop pass which emits everything without finalization gating.
+            let isLastBatch = batchEnd >= images.count
+            if !isLastBatch, StreamingConfig.progressiveResultsEnabled,
+               StreamingConfig.emitOnClusterFinalized,
+               let emit = onClusterFinalized {
+                // Cluster accumulated fingerprints and check finalizability (TDS-202).
+                let midClusters = DuplicateClusterer.cluster(
+                    fingerprints,
+                    hammingThreshold: Thresholds.hammingThreshold,
+                    timeWindow: Thresholds.timeWindow
+                )
+                // The scan head is the creationDate of the last fingerprinted asset
+                // (ascending order guarantees this is the latest date seen so far).
+                let scanHead = fingerprints.last?.creationDate ?? .distantPast
+                // Collect burstIDs of assets fingerprinted within timeWindow of scanHead.
+                let recentWindow = Thresholds.timeWindow
+                let recentBurstIDs: Set<String> = Set(fingerprints.compactMap { fp -> String? in
+                    guard scanHead.timeIntervalSince(fp.creationDate) <= recentWindow else { return nil }
+                    return fp.burstID
+                }.compactMap { $0 })
+
+                // Build a fingerprint lookup for O(1) access in the cluster loop.
+                let fpByID: [String: AssetFingerprint] = Dictionary(
+                    fingerprints.map { ($0.id, $0) },
+                    uniquingKeysWith: { a, _ in a }
+                )
+
+                for cluster in midClusters where cluster.count > 1 {
+                    let clusterKey = cluster.sorted().joined(separator: ":")
+                    guard !emittedClusterKeys.contains(clusterKey) else { continue }
+
+                    // TDS-202 burst-safe finalization rule:
+                    // A cluster is finalizable when:
+                    //   1. The gap between scanHead and the cluster's latest member date
+                    //      exceeds timeWindow (no new time-adjacent members can join), AND
+                    //   2. No open burst ID from the cluster's members appears in the
+                    //      recently-seen assets (no burst extension can pull in new members).
+                    let clusterMaxDate = cluster.compactMap { fpByID[$0]?.creationDate }.max() ?? .distantPast
+                    let clusterBurstIDs: Set<String> = Set(cluster.compactMap { fpByID[$0]?.burstID })
+
+                    let isTimeWindowClosed = scanHead.timeIntervalSince(clusterMaxDate) > Thresholds.timeWindow
+                    let hasOpenBurst = !clusterBurstIDs.isDisjoint(with: recentBurstIDs)
+
+                    guard isTimeWindowClosed && !hasOpenBurst else { continue }
+
+                    // This cluster is finalizable — emit it now (dHash-only; Vision deferred
+                    // to the final pass for performance. ADR-M4-001).
+                    let members = cluster.compactMap { byID[$0] }
+                    guard members.count > 1 else { continue }
+                    let clusterGroups = buildDuplicateGroups(from: members, quality: quality, byID: byID)
+                    emit(clusterGroups)
+                    emittedClusterKeys.insert(clusterKey)
+                }
+            }
+
+            batchStart = batchEnd
         }
+
         if !freshEntries.isEmpty { await cache?.store(freshEntries) }
 
-        // Stage 1: coarse cluster using config-backed thresholds (TDS-064–TDS-068).
-        // maxCandidatePairsPerAsset and prefilterSimilarityMin are read from
-        // Thresholds — no magic numbers (TDS-103).
+        // Final post-loop pass: cluster all fingerprints, run Stage-2 Vision on
+        // non-emitted clusters, then emit remaining clusters unconditionally (TDS-202).
         var clusters = DuplicateClusterer.cluster(
             fingerprints,
             hammingThreshold: Thresholds.hammingThreshold,
@@ -162,10 +245,23 @@ struct AnalysisEngine: Sendable {
         // Pairs below `weak_pair_reject_below` are dropped from grouping (TDS-073).
         // CF-001: capture pair confidences per subcluster so buildDuplicateGroups can
         // derive the correct GroupType from maxCloseness (REQ-041, TDS-069, TDS-071).
+        // ADR-M4-001: Vision runs on the final pass only; mid-ingest emitted clusters
+        // are dHash-only. The final ScanResult is fully Vision-refined.
         if let printer = featurePrinter {
             var refined: [(cluster: [String], confidences: [PairConfidence])] = []
             for cluster in clusters {
-                if isCancelled() { return .empty }
+                if isCancelled() {
+                    // KNOWN LIMITATION: external Task cancellation during the Vision pass returns
+                    // .empty, discarding any groups refined so far. The supported cancel path is
+                    // ScanViewModel.cancel(), which captures partialResult from mid-ingest
+                    // onClusterFinalized callbacks BEFORE the Vision pass runs and correctly routes
+                    // to .partial. External Task cancellation (e.g. Swift concurrency cooperative
+                    // cancellation) mid-Vision is NOT a supported path — callers must use
+                    // ScanViewModel.cancel() to retain partial results.
+                    // A proper fix (retaining Vision-pass partial results through external
+                    // cancellation) is deferred post-M4. (TDS-205, REQ-118, FINDING-003)
+                    return .empty
+                }
                 let (subclusters, clusterConfidences) = await splitByFeaturePrint(cluster, printer: printer, byID: byID)
                 for subcluster in subclusters {
                     let subSet = Set(subcluster)
@@ -188,29 +284,36 @@ struct AnalysisEngine: Sendable {
                 duplicateMemberIDs.formUnion(members.map(\.id))
                 groups.append(contentsOf: clusterGroups)
 
-                // Progressive emit: fire once per finalized cluster (TDS-198, TDS-199).
-                // Membership is locked at this point — TDS-009 guarantees no later change.
+                // Emit non-already-emitted clusters on the final pass (TDS-199, TDS-202).
+                // Previously-emitted clusters are still included in the final ScanResult
+                // so the complete result is always authoritative.
+                let clusterKey = subcluster.sorted().joined(separator: ":")
                 if StreamingConfig.progressiveResultsEnabled,
-                   StreamingConfig.emitOnClusterFinalized {
+                   StreamingConfig.emitOnClusterFinalized,
+                   !emittedClusterKeys.contains(clusterKey) {
                     onClusterFinalized?(clusterGroups)
+                    emittedClusterKeys.insert(clusterKey)
                 }
             }
 
             // Junk categories (issue 06) — exclude assets already in a duplicate group
             // so each asset appears once and totals never double-count.
-            let screenshots = assets.filter {
-                $0.isScreenshot && !duplicateMemberIDs.contains($0.id)
-            }
-            if !screenshots.isEmpty {
-                let junkGroup = junkGroup(.screenshots, members: screenshots)
-                groups.append(junkGroup)
-            }
-            let largeVideos = assets.filter {
-                $0.mediaKind == .video && $0.byteSize > Thresholds.largeVideoBytes
-            }
-            if !largeVideos.isEmpty {
-                let junkGroup = junkGroup(.largeVideos, members: largeVideos)
-                groups.append(junkGroup)
+            // TDS-208 / REQ-126: junk groups suppressed when toggle is off.
+            if junkDetectionEnabled {
+                let screenshots = assets.filter {
+                    $0.isScreenshot && !duplicateMemberIDs.contains($0.id)
+                }
+                if !screenshots.isEmpty {
+                    let junkGroup = junkGroup(.screenshots, members: screenshots)
+                    groups.append(junkGroup)
+                }
+                let largeVideos = assets.filter {
+                    $0.mediaKind == .video && $0.byteSize > Thresholds.largeVideoBytes
+                }
+                if !largeVideos.isEmpty {
+                    let junkGroup = junkGroup(.largeVideos, members: largeVideos)
+                    groups.append(junkGroup)
+                }
             }
 
             return ScanResult(groups: groups)
@@ -228,29 +331,34 @@ struct AnalysisEngine: Sendable {
             duplicateMemberIDs.formUnion(members.map(\.id))
             groups.append(contentsOf: clusterGroups)
 
-            // Progressive emit: fire once per finalized cluster (TDS-198, TDS-199).
-            // Membership is locked at this point — TDS-009 guarantees no later change.
+            // Emit non-already-emitted clusters on the final pass (TDS-199, TDS-202).
+            let clusterKey = cluster.sorted().joined(separator: ":")
             if StreamingConfig.progressiveResultsEnabled,
-               StreamingConfig.emitOnClusterFinalized {
+               StreamingConfig.emitOnClusterFinalized,
+               !emittedClusterKeys.contains(clusterKey) {
                 onClusterFinalized?(clusterGroups)
+                emittedClusterKeys.insert(clusterKey)
             }
         }
 
         // Junk categories (issue 06) — exclude assets already in a duplicate group
         // so each asset appears once and totals never double-count.
-        let screenshots = assets.filter {
-            $0.isScreenshot && !duplicateMemberIDs.contains($0.id)
-        }
-        if !screenshots.isEmpty {
-            let junkGroup = junkGroup(.screenshots, members: screenshots)
-            groups.append(junkGroup)
-        }
-        let largeVideos = assets.filter {
-            $0.mediaKind == .video && $0.byteSize > Thresholds.largeVideoBytes
-        }
-        if !largeVideos.isEmpty {
-            let junkGroup = junkGroup(.largeVideos, members: largeVideos)
-            groups.append(junkGroup)
+        // TDS-208 / REQ-126: junk groups suppressed when toggle is off.
+        if junkDetectionEnabled {
+            let screenshots = assets.filter {
+                $0.isScreenshot && !duplicateMemberIDs.contains($0.id)
+            }
+            if !screenshots.isEmpty {
+                let junkGroup = junkGroup(.screenshots, members: screenshots)
+                groups.append(junkGroup)
+            }
+            let largeVideos = assets.filter {
+                $0.mediaKind == .video && $0.byteSize > Thresholds.largeVideoBytes
+            }
+            if !largeVideos.isEmpty {
+                let junkGroup = junkGroup(.largeVideos, members: largeVideos)
+                groups.append(junkGroup)
+            }
         }
 
         return ScanResult(groups: groups)
@@ -311,7 +419,16 @@ struct AnalysisEngine: Sendable {
         let groupConfidence = topScore
 
         let keep = keepID
-        let preChecked = Set(orderedByQuality.map(\.id)).subtracting(Set([keep].compactMap { $0 }))
+        // TDS-206 / REQ-086: only pre-check removals for medium/high confidence groups.
+        // Neutral and low groups never pre-check any member — the user must decide.
+        // NOTE: junkGroup(...) at line 400 uses all-checked semantics by design (do NOT change it).
+        let preChecked: Set<String>
+        switch confidenceBucket {
+        case .neutral, .low:
+            preChecked = []    // REQ-086: never present probabilistic suggestion as certainty
+        case .medium, .high:
+            preChecked = Set(orderedByQuality.map(\.id)).subtracting(Set([keep].compactMap { $0 }))
+        }
 
         let groupID = "dup-\(keepID ?? orderedByQuality.first?.id ?? UUID().uuidString)"
         let keepRec = KeepRecommendation(

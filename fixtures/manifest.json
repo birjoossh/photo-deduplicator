@@ -117,6 +117,50 @@
       "clusterLinkMin_threshold": 0.88,
       "exactDuplicateMin_threshold": 0.985,
       "notes": "GroupType classification: feature-print closeness 0.95 is above clusterLinkMin (0.88) so the pair is linked, but below exactDuplicateMin (0.985) so the group type must be .nearDuplicate. Verified by GroupTypeClassificationTests.testNearDuplicateEmittedWhenClosenessBelow (CF-001, TDS-071, REQ-041)."
+    },
+    {
+      "fixture_id": "confidence-preselection-neutral-001",
+      "category": "confidence-preselection",
+      "asset_ids": ["presel-neutral-A", "presel-neutral-B"],
+      "expected_group_ids": ["group-presel-neutral-001"],
+      "expected_group_type": "near_duplicate",
+      "expected_keep_recommendation": null,
+      "expected_confidence": "neutral",
+      "expected_preCheckedIDs": [],
+      "expected_junk_classification": null,
+      "expected_reclaimable_bytes": 0,
+      "notes": "TDS-206 / REQ-086: neutral confidence group must have preCheckedIDs = [] (no removal pre-checked). Verified by ConfidencePreselectionTests.testNeutralGroupHasNoPreCheckedMembers (TASK-M4-004)."
+    },
+    {
+      "fixture_id": "confidence-preselection-high-001",
+      "category": "confidence-preselection",
+      "asset_ids": ["presel-high-A", "presel-high-B"],
+      "expected_group_ids": ["group-presel-high-001"],
+      "expected_group_type": "near_duplicate",
+      "expected_keep_recommendation": "presel-high-A",
+      "expected_confidence": "high",
+      "expected_preCheckedIDs": ["presel-high-B"],
+      "expected_junk_classification": null,
+      "expected_reclaimable_bytes": 3145728,
+      "notes": "TDS-206 / REQ-086: high confidence group must pre-check non-keep members for deletion. Verified by ConfidencePreselectionTests.testHighConfidenceGroupPreChecksNonKeepMembers (TASK-M4-004)."
+    },
+    {
+      "fixture_id": "partial-cancel-with-groups-001",
+      "category": "partial-cancel",
+      "asset_ids": ["partial-A1", "partial-A2", "partial-B1", "partial-B2"],
+      "expected_phase_on_cancel": "partial",
+      "expected_min_group_count": 1,
+      "expected_junk_classification": null,
+      "notes": "TDS-205 / REQ-118: cancelling a scan after at least one cluster has been emitted must route to .partial phase (not .cancelled), and the partial ScanResult must contain the emitted groups. Verified by PartialResultTests.testCancelAfterEmissionYieldsPartialPhase (TASK-M4-003)."
+    },
+    {
+      "fixture_id": "junk-toggle-off-001",
+      "category": "junk-toggle",
+      "asset_ids": ["toggle-screenshot-001", "toggle-dup-A", "toggle-dup-B"],
+      "expected_group_ids_when_enabled": ["junk-screenshots", "group-dup-toggle"],
+      "expected_group_ids_when_disabled": ["group-dup-toggle"],
+      "expected_junk_groups_when_disabled": [],
+      "notes": "TDS-208 / REQ-126: when junkDetectionEnabled=false, screenshot and large-video junk groups must be absent from the ScanResult. Duplicate groups must be unaffected. Verified by JunkDetectionToggleTests.testJunkGroupsAbsentWhenToggleDisabled (TASK-M4-005)."
     }
   ]
 }

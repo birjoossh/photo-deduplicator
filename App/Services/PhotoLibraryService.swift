@@ -25,6 +25,10 @@ protocol PhotoLibraryServicing: AnyObject, Sendable {
     func requestAuthorization() async -> PhotoAuthStatus
     /// All image+video assets in the library, lightweight summaries.
     func fetchAssets() async -> [AssetSummary]
+    /// Fetch assets incrementally, calling `onPage` after each page of `pageSize` assets.
+    /// TDS-209, REQ-127: allows the home grid to display photos as they load rather than
+    /// waiting for the full library fetch. The callback may be called on any thread.
+    func fetchAssetsIncrementally(pageSize: Int, onPage: @escaping @Sendable ([AssetSummary]) -> Void) async
     /// Summaries for a specific set of local identifiers (share-extension scope).
     func fetchAssets(withIdentifiers ids: [String]) async -> [AssetSummary]
     /// Downscaled grayscale rendition for analysis; network access off by default.

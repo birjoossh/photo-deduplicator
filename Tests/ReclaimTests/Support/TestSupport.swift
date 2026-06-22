@@ -140,6 +140,12 @@ final class MockPhotoLibrary: PhotoLibraryServicing, @unchecked Sendable {
     func fetchAssets(withIdentifiers ids: [String]) async -> [AssetSummary] {
         assets.filter { ids.contains($0.id) }
     }
+    /// Single-batch implementation: calls `onPage` once with all assets.
+    /// This preserves the existing test contract while satisfying the incremental protocol.
+    /// Tests that need multi-page behaviour should set `pageSize` in `MultiPageMockPhotoLibrary`.
+    func fetchAssetsIncrementally(pageSize: Int, onPage: @escaping @Sendable ([AssetSummary]) -> Void) async {
+        if !assets.isEmpty { onPage(assets) }
+    }
     func loadGrayscaleThumbnail(for id: String, maxDimension: Int) async -> GrayscaleImage? { nil }
     func loadDisplayThumbnail(for id: String, maxDimension: Int) async -> CGImage? { nil }
     func deleteAssets(withIdentifiers ids: [String]) async throws -> DeleteOutcome {
@@ -147,5 +153,39 @@ final class MockPhotoLibrary: PhotoLibraryServicing, @unchecked Sendable {
         deletedIDs.append(ids)
         return deleteOutcome
     }
+    func observeChanges(_ onChange: @escaping @Sendable () -> Void) {}
+}
+
+/// Multi-page mock that emits assets in pages of `pageSize`, used to test incremental loading.
+final class MultiPageMockPhotoLibrary: PhotoLibraryServicing, @unchecked Sendable {
+    var status: PhotoAuthStatus
+    var assets: [AssetSummary]
+    let pageSize: Int
+
+    init(status: PhotoAuthStatus = .authorized, assets: [AssetSummary] = [], pageSize: Int = 200) {
+        self.status = status
+        self.assets = assets
+        self.pageSize = pageSize
+    }
+
+    var authorizationStatus: PhotoAuthStatus { status }
+    func requestAuthorization() async -> PhotoAuthStatus { status }
+    func fetchAssets() async -> [AssetSummary] { assets }
+    func fetchAssets(withIdentifiers ids: [String]) async -> [AssetSummary] {
+        assets.filter { ids.contains($0.id) }
+    }
+    func fetchAssetsIncrementally(pageSize: Int, onPage: @escaping @Sendable ([AssetSummary]) -> Void) async {
+        let ps = pageSize > 0 ? pageSize : self.pageSize
+        var offset = 0
+        while offset < assets.count {
+            let end = min(offset + ps, assets.count)
+            let page = Array(assets[offset..<end])
+            onPage(page)
+            offset = end
+        }
+    }
+    func loadGrayscaleThumbnail(for id: String, maxDimension: Int) async -> GrayscaleImage? { nil }
+    func loadDisplayThumbnail(for id: String, maxDimension: Int) async -> CGImage? { nil }
+    func deleteAssets(withIdentifiers ids: [String]) async throws -> DeleteOutcome { .completed }
     func observeChanges(_ onChange: @escaping @Sendable () -> Void) {}
 }

@@ -84,6 +84,40 @@ enum StreamingConfig {
     static let ingestSubBatchSize: Int = AnalysisConfig.analysisBatchSize
 }
 
+/// User-configurable app settings backed by injectable `UserDefaults` (TDS-208, REQ-126).
+///
+/// All keys are namespaced under `AppSettings.*` to avoid collisions. The default
+/// `UserDefaults` is `.standard`; tests inject a fresh suite-named instance to
+/// prevent state bleed (matches the pattern in `Store` and `AppGroupBridgeTests`).
+///
+/// Default values are registered in `registerDefaults(in:)` so a fresh install
+/// behaves identically to an existing install with the default setting.
+enum AppSettings {
+    private static let junkDetectionEnabledKey = "com.brijgupta.reclaim.junkDetectionEnabled"
+
+    /// Register the default value for all settings in the given `UserDefaults`.
+    /// Call this once at app launch (and in test setUp) before reading any setting.
+    static func registerDefaults(in defaults: UserDefaults = .standard) {
+        defaults.register(defaults: [junkDetectionEnabledKey: true])
+    }
+
+    /// Whether screenshot / large-video junk detection is enabled (default: true).
+    /// REQ-066/REQ-081 preserved: default ON means existing behavior is unchanged.
+    /// REQ-126: user can turn off junk groups from Settings.
+    static var junkDetectionEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: junkDetectionEnabledKey) }
+        set { UserDefaults.standard.set(newValue, forKey: junkDetectionEnabledKey) }
+    }
+
+    /// Injectable variant for tests: read/write against the provided `UserDefaults`.
+    static func junkDetectionEnabled(in defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: junkDetectionEnabledKey)
+    }
+    static func setJunkDetectionEnabled(_ value: Bool, in defaults: UserDefaults) {
+        defaults.set(value, forKey: junkDetectionEnabledKey)
+    }
+}
+
 /// StoreKit product identifiers and the free-tier delete policy (see `DECISIONS.md`).
 enum StoreConfig {
     static let monthlyID = "com.brijgupta.reclaim.monthly"

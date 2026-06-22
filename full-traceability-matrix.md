@@ -38,7 +38,7 @@
 | REQ-021 | Panic cleaner user | TDS-105, TDS-173 | Product / UX | M1 | UX review |
 | REQ-022 | Periodic organizer user | TDS-172, TDS-178 | Product / UX | M2 | UX review |
 | REQ-023 | Privacy-sensitive user | TDS-003, TDS-143, TDS-146 | Privacy | M1 | Release checklist |
-| REQ-024 | Show removable items quickly | TDS-105, TDS-108, TDS-116 | Performance / UX | M1 | UX review |
+| REQ-024 | Show removable items quickly | TDS-105, TDS-108, TDS-116, TDS-201, TDS-202, TDS-203 | Performance / UX | M1 → M4 (reopened) | UX review + perf |
 | REQ-025 | Help pick best photo | TDS-016, TDS-079, TDS-082 | Ranking engine | M2 | Unit + UX review |
 | REQ-026 | Show space before commit | TDS-093, TDS-119, TDS-178 | Review projection | M2 | Integration |
 | REQ-027 | Preserve user control | TDS-010, TDS-091, TDS-092 | Review UX | M1 | UX review |
@@ -61,10 +61,10 @@
 | REQ-044 | Show reclaimed space before delete | TDS-093, TDS-119 | Review projection | M2 | Integration |
 | REQ-045 | Support share-sheet entry | TDS-008, TDS-057, TDS-153, TDS-181 | Share extension | M3 | Integration |
 | REQ-046 | Grant full-library access flow | TDS-054, TDS-056, TDS-171 | Authorization | M1 | Integration |
-| REQ-047 | Show Year/Month buckets with status | TDS-172, TDS-089, TDS-090 | Bucket browser | M1 | Integration |
+| REQ-047 | Show Year/Month buckets with status | TDS-172, TDS-089, TDS-090, TDS-204 | Bucket browser | M1 → M4 (reopened) | Integration |
 | REQ-048 | Analyze only selected bucket scope | TDS-055, TDS-064, TDS-172 | Asset scope / Pipeline | M1 | Integration |
 | REQ-049 | Present duplicate / near-duplicate / junk groups | TDS-015, TDS-017, TDS-089 | Review projection | M2 | Integration |
-| REQ-050 | Suggest keep candidates and preselect removals | TDS-079 to TDS-083, TDS-091 | Ranking / Review UX | M2 | Unit + UX review |
+| REQ-050 | Suggest keep candidates and preselect removals | TDS-079 to TDS-083, TDS-091, TDS-206 | Ranking / Review UX | M2 → M4 (reopened) | Unit + UX review |
 | REQ-051 | Allow review and toggling | TDS-091, TDS-092, TDS-118, TDS-174 | Review UX | M1 | UX review |
 | REQ-052 | Final summary with count, bytes, paywall state | TDS-090, TDS-093, TDS-119, TDS-178 | Review projection | M2 | Integration |
 | REQ-053 | Explicit user confirmation | TDS-005, TDS-094, TDS-096 | Deletion orchestrator | M3 | Integration |
@@ -100,7 +100,7 @@
 | REQ-083 | Extension scope isolation | TDS-008, TDS-057, TDS-153, TDS-190 | Share extension | M3 | Integration |
 | REQ-084 | Deterministic free-quota behavior | TDS-020, TDS-049, TDS-097, TDS-151 | Monetization | M3 | Unit + integration |
 | REQ-085 | Never delete without explicit action | TDS-005, TDS-094 to TDS-099 | Deletion orchestrator | M3 | Integration |
-| REQ-086 | Never present probabilistic suggestions as certainty | TDS-010, TDS-043, TDS-104 | Ranking / UX copy | M2 | UX review |
+| REQ-086 | Never present probabilistic suggestions as certainty | TDS-010, TDS-043, TDS-104, TDS-206 | Ranking / UX copy | M2 → M4 (reopened) | UX review |
 | REQ-087 | Always allow unselect before deletion | TDS-091, TDS-092, TDS-118 | Review UX | M1 | UX review |
 | REQ-088 | Always communicate Recently Deleted | TDS-099, TDS-123 | Review / Deletion UX | M3 | UX review |
 | REQ-089 | Explain why photo is suggested | TDS-039, TDS-044, TDS-091 | Ranking / Review UX | M2 | UX review |
@@ -132,20 +132,37 @@
 | REQ-115 | No gallery management | TDS-186 | Product scope | M1 | Release checklist |
 | REQ-116 | Acceptance mirrored in specs and tests | TDS-165 to TDS-170, TDS-187 | QA / Architecture | M1 | Checklist |
 | REQ-117 | Thresholds defined well enough to avoid invention | TDS-100 to TDS-104, TDS-188 | Similarity config | M2 | Unit + checklist |
-| REQ-118 | Permission/failure/paywall states explicitly designed | TDS-113 to TDS-124, TDS-189 | UX / Architecture | M1-M3 | UX review |
+| REQ-118 | Permission/failure/paywall states explicitly designed | TDS-113 to TDS-124, TDS-189, TDS-205 | UX / Architecture | M1-M3 → M4 (reopened) | UX review |
 | REQ-119 | Trust language reviewed with UX | TDS-124, TDS-146 | Product / UX | M2 | UX review |
 | REQ-120 | Photos-style thumbnail home grid | TDS-192, TDS-194 | Bucket browser / Review UX | M1 | Integration + UX review |
 | REQ-121 | Day / Week / Month / Year filters | TDS-193, TDS-172 | Bucket browser | M1 | Unit + integration |
 | REQ-122 | Select whole bucket or individual assets | TDS-195, TDS-091, TDS-092 | Review UX | M1 | Unit + UX review |
 | REQ-123 | Pinch-to-zoom grid density | TDS-196, TDS-100, TDS-103 | Review UX / Config | M1 | UX review |
 | REQ-124 | Override kept photo at accept stage | TDS-197, TDS-091, TDS-092, TDS-083 | Ranking / Review UX | M2 | Unit + UX review |
-| REQ-125 | Progressive per-cluster scan results | TDS-198, TDS-199, TDS-200, TDS-108 | Pipeline / Review UX | M2 | Integration + perf |
+| REQ-125 | Progressive per-cluster scan results | TDS-198, TDS-199, TDS-200, TDS-108, TDS-201, TDS-202, TDS-203 | Pipeline / Review UX | M2 → M4 (reopened) | Integration + perf |
+| REQ-126 | Screenshot/large-video junk detection configurable (on by default; preserves REQ-066/081) | TDS-208, TDS-084 to TDS-088, TDS-173 | Junk classifier / Settings | M4 | Unit + UX review |
+| REQ-127 | Incremental home-grid photo loading at app open | TDS-209, TDS-192, TDS-194 | Bucket browser / Library | M4 | Integration + perf |
 
 ## Coverage Notes
 
-- All 125 `REQ-*` items are mapped at least once in this matrix.
+- All 127 `REQ-*` items are mapped at least once in this matrix (`REQ-126`, `REQ-127` added from §16 user feedback, 2026-06-22).
 - Future-scoped items remain intentionally mapped to architectural placeholders or explicit non-requirements where appropriate.
 - This file should be updated whenever a new `REQ-*` or `TDS-*` identifier is added.
+- **M4 reopenings (verification, 2026-06-22):** Post-M3 verification against the running app found four requirements marked complete that are not actually delivered. They are reopened under Milestone 4 with new tightening TDS items (`TDS-201`–`TDS-207`, tds.md §17): `REQ-024`/`REQ-125` (progressive results emit only after full ingest — blank-screen wait persists), `REQ-047` (no per-bucket scan-status or reclaimable estimate), `REQ-050`/`REQ-086` (removal preselection ignores confidence; neutral groups pre-check all members), and `REQ-118`/`TDS-117` (partial results discarded on cancel/interrupt). Prior `[x]` task status for `TASK-M2-010` is superseded by `TASK-M4-001`. M4 also carries two new §16 user-feedback requirements: `REQ-126` (junk detection user-configurable, on by default — preserves `REQ-066`/`REQ-081`) and `REQ-127` (incremental home-grid loading at app open).
+
+## M4 Task Attribution Index
+
+| TDS | Description | Owning task | Verification |
+|---|---|---|---|
+| TDS-201 | Interleave clustering with ingest sub-batches; emit before full ingest | TASK-M4-001 | Progressive/perf test: first group emitted mid-ingest |
+| TDS-202 | Deterministic, burst-safe finalization during incremental emit | TASK-M4-001 | Determinism test across sub-batch boundaries |
+| TDS-203 | REQ-024 measured by time-to-first-group, not "before finished" | TASK-M4-001 | Perf assertion on multi-sub-batch fixture |
+| TDS-204 | Per-bucket scan-status + estimated reclaimable space | TASK-M4-002 | Bucket browser integration/UX test |
+| TDS-205 | Retain partial results on cancel/interrupt (TDS-117) | TASK-M4-003 | Cancel-mid-stream retains partial groups |
+| TDS-206 | Confidence-aware removal preselection | TASK-M4-004 | Neutral group pre-checks no removals |
+| TDS-208 | Junk detection configurable, on by default (preserves REQ-066/081) | TASK-M4-005 | Default on; no junk groups when user toggles off |
+| TDS-209 | Incremental home-grid photo loading | TASK-M4-006 | Grid renders before full fetch completes |
+| TDS-207 | M4 milestone deliverable | M4 | All M4 tasks green |
 
 ---
 

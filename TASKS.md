@@ -43,6 +43,18 @@ gaps (A–G) live in `spec-verification-report.md`. Format is parser-driven
 - [x] **TASK-M3-006** Validate extension/runtime budgets and tune large-library performance (`REQ-102`; `TDS-107`, `TDS-108`, `TDS-112`, `TDS-164`).
 - [x] **TASK-M3-007** Run release-readiness pass against PRD/TDS checklists (`REQ-116`, `REQ-118`; `TDS-165`–`TDS-191`).
 
+## Milestone 4
+
+Reopened after post-M3 verification found requirements marked complete that are not
+actually delivered (see `tds.md` §17 and `full-traceability-matrix.md` M4 index).
+
+- [x] **TASK-M4-001** Emit progressive results during ingest by interleaving clustering with `streaming.ingest_sub_batch_size` sub-batches so the first reviewable groups appear well before full-scope ingest completes; finalize clusters deterministically and burst-safe (`REQ-024`, `REQ-125`; `TDS-201`, `TDS-202`, `TDS-203`, `TDS-198`, `TDS-199`). Supersedes `TASK-M2-010`.
+- [x] **TASK-M4-002** Show per-bucket scan-status and estimated reclaimable space (distinct from total size) in the bucket browser (`REQ-047`; `TDS-204`).
+- [x] **TASK-M4-003** Retain and present partial results on scan cancel/interrupt under the partial/interrupted contract instead of discarding them (`REQ-118`; `TDS-117`, `TDS-205`).
+- [x] **TASK-M4-004** Make removal preselection confidence-aware so neutral / low-confidence groups never pre-check removals (and never pre-check all members) (`REQ-050`, `REQ-086`; `TDS-206`).
+- [x] **TASK-M4-005** Add a Settings-backed config toggle for screenshot / large-video junk detection that stays ON by default (preserving `REQ-066`/`REQ-081`) and produces no junk groups when the user turns it off (`REQ-126`; `TDS-208`).
+- [x] **TASK-M4-006** Load the home thumbnail grid incrementally so photos appear as they are fetched instead of after the full-library fetch completes (`REQ-127`; `TDS-209`).
+
 ## Cross-Cutting Tasks
 
 - [x] **TASK-X-001** Keep `full-traceability-matrix.md` updated when requirements change.

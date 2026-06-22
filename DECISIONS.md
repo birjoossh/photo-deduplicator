@@ -278,3 +278,51 @@ unless they explicitly spy on events.
 The event schema is locked before a vendor is chosen. If the vendor requires a different schema
 at integration time, the `ObservabilityEvent` enum and call sites may need to change. This is
 accepted scope — TDS-182 requires the layer to exist; it does not require a live vendor for v1.
+
+---
+
+# ADR-M4-001: Vision-Skip Trade-off for Progressive Scan Emission (Milestone 4)
+
+**Status:** Decided · **Date:** 2026-06-22 · **Tasks:** TASK-M4-001
+**Requirements:** REQ-024, REQ-125 · **TDS:** TDS-201, TDS-202, TDS-203, TDS-199
+
+## Decision
+
+Mid-ingest emitted clusters (via `onClusterFinalized` during sub-batch processing) use
+**dHash-only matching** — Vision feature-print confirmation (Stage-2) is deferred to the
+final post-loop pass. The final `ScanResult` returned by `AnalysisEngine.scan()` is fully
+Vision-refined and authoritative.
+
+## Rationale
+
+Running Vision feature-print computation on every mid-ingest sub-batch would:
+
+1. Block forward progress of the ingest loop (Vision is the slowest stage), which
+   negates the user-perceived latency benefit of progressive emission.
+2. Produce redundant Vision work: a mid-ingest cluster that gains new members in a
+   later sub-batch would need re-processing. The final pass already handles this correctly.
+3. Violate the TDS-202 burst-safe finalization rule: a cluster is only emitted mid-ingest
+   when it is definitively closed (gap > `timeWindow`, no open burst IDs). dHash
+   similarity is sufficient to confirm grouping at this point because the cluster boundary
+   is already locked.
+
+Early dHash-only groups give users an immediate preview that loads progressively (TDS-201,
+TDS-203). The final Vision-refined result may reclassify exact vs. near duplicate labels
+or split clusters, but member identity (who is in a group) rarely changes because dHash
+candidate generation has high recall.
+
+## Trade-offs Accepted
+
+- Mid-ingest emitted groups show `.nearDuplicate` group type by default (dHash-only path
+  yields `pairConfidences = []`, so `maxCloseness = 0.0 < exactDuplicateMin`). The final
+  result corrects this for any groups where Vision confirms `.exactDuplicate`.
+- External Task cancellation during the Vision pass discards Vision-pass partial results
+  (see `AnalysisEngine.swift` inline comment). The supported cancel path is
+  `ScanViewModel.cancel()`, which captures mid-ingest partial results correctly (TDS-205).
+
+## Alternatives Considered
+
+- **Run Vision mid-ingest:** Rejected — adds latency to sub-batch processing, negating
+  the progressive emission benefit.
+- **Skip Vision entirely (dHash-only final result):** Rejected — exact/near duplicate
+  classification accuracy degrades without Vision confirmation (TDS-071, REQ-041).

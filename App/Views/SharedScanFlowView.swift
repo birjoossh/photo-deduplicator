@@ -53,6 +53,16 @@ private struct SharedScanInner: View {
             }
         case .cancelled:
             ContentUnavailableView("Scan cancelled", systemImage: "xmark.circle")
+        case .partial(let result):
+            // REQ-118, TDS-205: partial results preserved on cancel.
+            if result.isEmpty {
+                ContentUnavailableView("Scan cancelled", systemImage: "xmark.circle")
+            } else if let reviewVM = makePreviewVM(for: result) {
+                GroupReviewView(reviewVM: reviewVM)
+                    .overlay(alignment: .top) {
+                        partialBanner(groupCount: result.groups.count)
+                    }
+            }
         case .finished(let result):
             if result.isEmpty {
                 ContentUnavailableView(
@@ -73,6 +83,16 @@ private struct SharedScanInner: View {
         Text("Finding more groups…")
             .font(.caption2)
             .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.top, 8)
+    }
+
+    private func partialBanner(groupCount: Int) -> some View {
+        Text("Partial results — \(groupCount) group(s) found before cancellation")
+            .font(.caption2)
+            .foregroundStyle(.orange)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(.ultraThinMaterial, in: Capsule())

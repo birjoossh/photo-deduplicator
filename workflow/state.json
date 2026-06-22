@@ -1,13 +1,14 @@
 {
   "current_milestone": null,
-  "status": "COMPLETE",
+  "status": "DONE",
   "iteration_count": 0,
   "max_iterations": 3,
   "selected_tasks": [],
   "completed_milestones": [
     "M1",
     "M2",
-    "M3"
+    "M3",
+    "M4"
   ],
   "blocked_milestones": []
 }

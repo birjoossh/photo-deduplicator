@@ -20,6 +20,10 @@ final class AppModel: ObservableObject {
 
     /// Production initializer: creates real PhotoKit / Store / Cache / Bridge services.
     init(analytics: any ObservabilityLogging = ObservabilityLogger()) {
+        // TDS-208 / REQ-126: register defaults before any setting is read so that a
+        // fresh install returns `true` for `junkDetectionEnabled` (default-ON contract).
+        AppSettings.registerDefaults()
+
         let library = PhotoKitLibraryService()
         let store = Store()
         let cache = try? AnalysisCache()

@@ -14,7 +14,8 @@ struct ScanFlowView: View {
             .task {
                 if scanVM.inner == nil {
                     let assets = libraryVM.assets(in: bucket)
-                    let vm = libraryVM.makeScanViewModel(for: assets)
+                    // TASK-M4-002: pass bucketID so scan-status updates flow back (TDS-204).
+                    let vm = libraryVM.makeScanViewModel(for: assets, bucketID: bucket.id)
                     scanVM.set(vm)
                     vm.start()
                 }
@@ -56,6 +57,10 @@ private struct ScanFlowInner: View {
                 "Scan cancelled", systemImage: "xmark.circle",
                 description: Text("Pull back and tap the period again to rescan.")
             )
+        case .partial(let result):
+            // REQ-118, TDS-117, TDS-205: scan cancelled after partial groups were emitted.
+            // Show the partial results with a banner so the user can review what was found.
+            partialResultView(result: result)
         case .finished(let result):
             if result.isEmpty {
                 ContentUnavailableView(
@@ -65,6 +70,39 @@ private struct ScanFlowInner: View {
                 )
             } else if let reviewVM = scanVM.makeReviewViewModel() {
                 GroupReviewView(reviewVM: reviewVM)
+            }
+        }
+    }
+
+    /// Renders partial results when a scan was cancelled after groups were emitted.
+    /// Shows a banner indicating scan was incomplete and offers a Rescan affordance.
+    /// REQ-118, TDS-117, TDS-205: partial results must not be discarded on cancel.
+    @ViewBuilder
+    private func partialResultView(result: ScanResult) -> some View {
+        if result.isEmpty {
+            ContentUnavailableView(
+                "Scan cancelled", systemImage: "xmark.circle",
+                description: Text("Pull back and tap the period again to rescan.")
+            )
+        } else {
+            ZStack(alignment: .top) {
+                let previewVM = previewReviewViewModel(for: result)
+                GroupReviewView(reviewVM: previewVM)
+                    .overlay(alignment: .top) {
+                        VStack(spacing: 4) {
+                            Label("Partial results — scan was interrupted", systemImage: "exclamationmark.triangle")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.orange)
+                            Text("Showing \(result.groups.count) group(s) found before cancellation.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+                    }
             }
         }
     }

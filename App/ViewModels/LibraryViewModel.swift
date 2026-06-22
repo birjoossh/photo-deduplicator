@@ -63,12 +63,69 @@ final class LibraryViewModel: ObservableObject {
         guard authStatus == .authorized || authStatus == .limited else { return }
         isLoading = true
         defer { isLoading = false }
-        let assets = await library.fetchAssets()
+
+        // TASK-M4-006: Incremental loading — publish buckets as pages arrive so the
+        // home grid shows thumbnails promptly instead of waiting for the full fetch.
+        //
+        // Threading strategy: `fetchAssetsIncrementally` calls `onPage` synchronously
+        // (or from any thread). We collect pages in a lock-protected buffer so we can
+        // update it from within the `@Sendable` closure without spawning an untracked
+        // Task. After `fetchAssetsIncrementally` returns all pages are in the buffer and
+        // we do a single authoritative MainActor publish.
+        //
+        // Mid-page UI updates: each `onPage` call also dispatches to MainActor for an
+        // incremental snapshot, giving the user early thumbnail rows. These dispatches
+        // are fire-and-forget; the final pass below is authoritative.
+        let collector = PageCollector()
+
+        await library.fetchAssetsIncrementally(pageSize: 200) { [collector] page in
+            // Collect synchronously (lock-protected) so the page is visible after
+            // fetchAssetsIncrementally returns, even if the Task below hasn't run yet.
+            collector.add(page)
+            // Also dispatch a MainActor snapshot for incremental row display.
+            let snapshot = collector.snapshot
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.applySnapshot(snapshot)
+            }
+        }
+
+        // Authoritative final pass — guaranteed to have all pages because
+        // fetchAssetsIncrementally has already returned and collector.add is synchronous.
+        let finalSnapshot = collector.snapshot
+        applySnapshot(finalSnapshot)
+        allAssets = finalSnapshot
+    }
+
+    /// Apply a full assets snapshot to all bucket arrays, preserving scan statuses.
+    private func applySnapshot(_ assets: [AssetSummary]) {
+        let statusMap = bucketScanStatusMap
         allAssets = assets
-        monthBuckets = Bucketing.monthBuckets(from: assets)
-        yearBuckets = Bucketing.yearBuckets(from: assets)
-        weekBuckets = Bucketing.weekBuckets(from: assets)
-        dayBuckets = Bucketing.dayBuckets(from: assets)
+        monthBuckets = Bucketing.monthBuckets(from: assets).map { applyStatus($0, from: statusMap) }
+        yearBuckets  = Bucketing.yearBuckets(from: assets).map  { applyStatus($0, from: statusMap) }
+        weekBuckets  = Bucketing.weekBuckets(from: assets).map  { applyStatus($0, from: statusMap) }
+        dayBuckets   = Bucketing.dayBuckets(from: assets).map   { applyStatus($0, from: statusMap) }
+    }
+
+    // MARK: - Bucket scan-status tracking (TASK-M4-002, TDS-204, REQ-047)
+
+    /// In-memory map of bucketID → (status, reclaimableBytes) set by scan events.
+    private var bucketScanStatusMap: [String: (BucketScanStatus, Int64?)] = [:]
+
+    /// Called by scan view models (via callback) to update per-bucket scan status.
+    /// Must be called on MainActor. Thread-safety is guaranteed by the @MainActor annotation.
+    func updateBucketStatus(id: String, status: BucketScanStatus, reclaimable: Int64?) {
+        bucketScanStatusMap[id] = (status, reclaimable)
+        // Propagate to all bucket arrays so the UI updates immediately.
+        monthBuckets = monthBuckets.map { $0.id == id ? $0.withScanStatus(status, reclaimableBytes: reclaimable) : $0 }
+        yearBuckets  = yearBuckets.map  { $0.id == id ? $0.withScanStatus(status, reclaimableBytes: reclaimable) : $0 }
+        weekBuckets  = weekBuckets.map  { $0.id == id ? $0.withScanStatus(status, reclaimableBytes: reclaimable) : $0 }
+        dayBuckets   = dayBuckets.map   { $0.id == id ? $0.withScanStatus(status, reclaimableBytes: reclaimable) : $0 }
+    }
+
+    private func applyStatus(_ bucket: PhotoBucket, from map: [String: (BucketScanStatus, Int64?)]) -> PhotoBucket {
+        guard let (status, reclaimable) = map[bucket.id] else { return bucket }
+        return bucket.withScanStatus(status, reclaimableBytes: reclaimable)
     }
 
     /// Assets in a given bucket scope, in the bucket's stored order.
@@ -116,9 +173,42 @@ final class LibraryViewModel: ObservableObject {
         return AnalysisEngine(thumbnailLoader: loader, featurePrinter: printer, cache: cache)
     }
 
-    /// Creates a scan view model scoped to the given assets.
-    func makeScanViewModel(for assets: [AssetSummary]) -> ScanViewModel {
-        ScanViewModel(assets: assets, engine: makeEngine(), library: library, store: store, analytics: analytics)
+    /// Creates a scan view model scoped to the given assets, optionally bound to a bucket.
+    /// When `bucketID` is provided, the VM updates per-bucket scan status via callback.
+    func makeScanViewModel(for assets: [AssetSummary], bucketID: String? = nil) -> ScanViewModel {
+        var onBucketStatusChange: (@MainActor (String, BucketScanStatus, Int64?) -> Void)?
+        if bucketID != nil {
+            onBucketStatusChange = { [weak self] id, status, reclaimable in
+                self?.updateBucketStatus(id: id, status: status, reclaimable: reclaimable)
+            }
+        }
+        return ScanViewModel(
+            assets: assets,
+            engine: makeEngine(),
+            library: library,
+            store: store,
+            analytics: analytics,
+            bucketID: bucketID,
+            onBucketStatusChange: onBucketStatusChange
+        )
+    }
+}
+
+/// Thread-safe page collector for incremental asset fetching (TASK-M4-006).
+/// Uses NSLock so that `add` and `snapshot` can be called synchronously from
+/// within a `@Sendable` closure without needing an `await`.  This avoids the
+/// race where `fetchAssetsIncrementally` returns before actor-isolated `add`
+/// calls have been scheduled.
+final class PageCollector: @unchecked Sendable {
+    private var assets: [AssetSummary] = []
+    private let lock = NSLock()
+
+    func add(_ page: [AssetSummary]) {
+        lock.withLock { assets.append(contentsOf: page) }
+    }
+
+    var snapshot: [AssetSummary] {
+        lock.withLock { assets }
     }
 }
 

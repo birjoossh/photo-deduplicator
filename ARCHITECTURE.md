@@ -15,11 +15,11 @@ TDS-143–TDS-146).
 
 The codebase is split into two layers with a deliberate boundary:
 
-| Layer | Target | Responsibility | Framework deps |
-|-------|--------|----------------|----------------|
-| **DedupEngine** | Swift package (`DedupEngine/`) | Pure, platform-agnostic detection: perceptual hashing, clustering, quality scoring, thresholds | None (Foundation only) |
-| **Reclaim app** | `App/` (iOS) | PhotoKit/Vision integration, view models, SwiftUI UI, persistence, monetization, observability | SwiftUI, PhotoKit, Vision, SwiftData |
-| **ShareExtension** | `ShareExtension/` | Lightweight share-sheet entry; resolves selection → App Group → opens app | UIKit, Photos |
+| Layer              | Target                         | Responsibility                                                                                 | Framework deps                       |
+| ------------------ | ------------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------ |
+| **DedupEngine**    | Swift package (`DedupEngine/`) | Pure, platform-agnostic detection: perceptual hashing, clustering, quality scoring, thresholds | None (Foundation only)               |
+| **Reclaim app**    | `App/` (iOS)                   | PhotoKit/Vision integration, view models, SwiftUI UI, persistence, monetization, observability | SwiftUI, PhotoKit, Vision, SwiftData |
+| **ShareExtension** | `ShareExtension/`              | Lightweight share-sheet entry; resolves selection → App Group → opens app                      | UIKit, Photos                        |
 
 Keeping detection logic in a framework-free package makes the most
 behavior-critical code **fully unit-testable without PhotoKit or Vision**, and

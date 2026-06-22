@@ -311,3 +311,31 @@ Added to satisfy `REQ-120`–`REQ-125`.
 - **TDS-198** The processing pipeline must emit reviewable groups incrementally as each cluster / ingest sub-batch is finalized; the UI must not block on full-scope completion. Sub-batch size and emit cadence come from the versioned config surface (`streaming`). Supersedes `TDS-108`. (`REQ-125`)
 - **TDS-199** Progressive emission must never display a group before that cluster's membership is finalized, and the final result set must remain deterministic for a fixed input set and threshold version. Ties `TDS-068`, `TDS-077`. (`REQ-125`)
 - **TDS-200** The UI must present incremental results with an explicit in-progress affordance and a stable transition to the completed state. Ties `TDS-116`, `TDS-117`, `TDS-124`. (`REQ-125`)
+
+## 17. Verified Implementation Gaps (M4 Remediation)
+
+Added after the M1–M3 sign-off when verification against the running app found
+requirements that were marked complete but are not actually delivered. Each item
+below tightens an existing contract so the gap is closed and re-verifiable. These
+are the scope of **Milestone 4**.
+
+### Progressive results emit too late (`REQ-024`, `REQ-125`)
+- **TDS-201** The ingest stage (per-asset thumbnail + dHash + quality) must be processed in sub-batches of `streaming.ingest_sub_batch_size`. After each sub-batch, clustering must run over the assets ingested so far and emit any newly-finalizable clusters, so the first reviewable groups appear well before full-scope ingest completes. Strengthens `TDS-198`: emission must **not** be deferred until the entire ingest pass is done (the current behavior, which leaves the user on a blank progress screen for nearly the whole scan and fails `REQ-024`). (`REQ-024`, `REQ-125`)
+- **TDS-202** Incremental emission during ingest must remain deterministic and must never emit a non-finalized cluster (`TDS-199`). With assets processed in creation-date order, a cluster is finalizable only once an asset more than `timeWindow` newer than the cluster's latest member is observed **and** no still-open burst id could extend it (the clusterer links by `hamming AND timeWindow`, **or** `sameBurst` — `Clustering.swift`). Burst-spanning clusters must not be emitted until burst membership is provably closed. Ties `TDS-068`, `TDS-077`, `TDS-199`. (`REQ-024`, `REQ-125`)
+- **TDS-203** `REQ-024` acceptance must be measured by **time-to-first-group relative to total scan**, not merely "emitted before finished." A perf/integration assertion must confirm the first group emits within a bounded fraction of total ingest on a representative multi-sub-batch scope. Supersedes the weak `ProgressiveScanTests` assertions that pass on 4-asset fixtures. Ties `TDS-106`, `TDS-140`. (`REQ-024`)
+
+### Bucket browser missing scan-status & reclaimable estimate (`REQ-047`)
+- **TDS-204** The bucket browser must show, per bucket, a scan-status affordance (`not scanned` / `scanning` / `scanned`) and an estimated-reclaimable-space figure that is distinct from total bucket size. Until a bucket has been scanned, the reclaimable figure is shown as unknown/placeholder rather than substituting total bytes. Closes the gap where only asset count + total size are rendered. Ties `TDS-090`, `TDS-093`, `TDS-116`. (`REQ-047`)
+
+### Partial / interrupted results discarded (`REQ-118`, `TDS-117`)
+- **TDS-205** On scan cancellation or interruption, already-finalized partial results must be retained and presented under the scan-partial/interrupted contract (`TDS-117`) with a resume/continue affordance, instead of being discarded. Closes the gap where cancellation drops the accumulated partial result and routes to an empty "Scan cancelled" state. Ties `TDS-116`, `TDS-117`, `TDS-200`. (`REQ-118`)
+
+### Removal preselection ignores confidence (`REQ-050`, `REQ-086`)
+- **TDS-206** Removal preselection must be confidence-aware: an asset is pre-checked for deletion only where the group's confidence bucket is sufficient. Neutral / low-confidence groups must not pre-check removals, and must never pre-check **all** members of a group, so the UI never presents a probabilistic suggestion as a certainty. Closes the gap where `preCheckedIDs` is computed by set arithmetic independent of `confidenceBucket` (a neutral group with `keepID == nil` currently pre-checks every member). Ties `TDS-083`, `TDS-104`. (`REQ-050`, `REQ-086`)
+
+### New user-feedback requirements (M4)
+- **TDS-208** Screenshot and large-video junk detection must be **user-configurable, remaining ON by default** so `REQ-066`/`REQ-081` (and `TDS-084`–`TDS-088`, `TDS-173`) are preserved. A Settings-backed toggle lets the user opt out; when disabled, the pipeline produces no screenshot/large-video junk groups and pre-checks none for deletion. The detection logic itself is unchanged — only its inclusion becomes configurable. This requirement is additive and does not repudiate `REQ-066` or `REQ-081`. (`REQ-126`)
+- **TDS-209** The home thumbnail grid must render assets incrementally as the library is fetched/loaded — first thumbnails appear promptly and more append as they arrive — rather than blocking on a full-library fetch behind a single loading spinner. Loading remains lazy, memory-bounded, and cancellable. Extends `TDS-192`, `TDS-194`; distinct from scan-time progressive results (`TDS-198`). (`REQ-127`)
+
+### Milestone deliverable
+- **TDS-207** Milestone 4 closes the verified `REQ-024`, `REQ-047`, `REQ-050`/`REQ-086`, and `REQ-118` implementation gaps found after M1–M3 sign-off, plus the new user-feedback requirements `REQ-126` and `REQ-127`, each with re-verifiable test coverage that would have caught the original miss.

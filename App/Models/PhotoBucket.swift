@@ -1,5 +1,14 @@
 import Foundation
 
+/// Per-bucket scan lifecycle state (TDS-204, REQ-047).
+/// Fresh buckets default to `.notScanned`; status is updated by `LibraryViewModel`
+/// as scans start and complete for each bucket.
+enum BucketScanStatus: Sendable, Equatable {
+    case notScanned
+    case scanning
+    case scanned
+}
+
 /// A Year, Month, Week, or Day time bucket shown in the browser.
 struct PhotoBucket: Identifiable, Sendable, Equatable {
     enum Granularity: String, CaseIterable, Sendable, Equatable {
@@ -18,6 +27,11 @@ struct PhotoBucket: Identifiable, Sendable, Equatable {
     let totalBytes: Int64
     /// Local identifiers of the assets in this bucket, newest first.
     let assetIDs: [String]
+    /// Scan lifecycle status for this bucket (TDS-204, REQ-047).
+    let scanStatus: BucketScanStatus
+    /// Estimated bytes that would be freed by accepting the scan's pre-checked removals.
+    /// Nil until the bucket has been scanned. Distinct from `totalBytes` (TDS-204).
+    let reclaimableBytes: Int64?
 
     // Convenience init preserving backward compatibility (year/month buckets)
     init(
@@ -30,7 +44,9 @@ struct PhotoBucket: Identifiable, Sendable, Equatable {
         totalBytes: Int64,
         assetIDs: [String],
         week: Int? = nil,
-        day: Int? = nil
+        day: Int? = nil,
+        scanStatus: BucketScanStatus = .notScanned,
+        reclaimableBytes: Int64? = nil
     ) {
         self.id = id
         self.granularity = granularity
@@ -42,6 +58,20 @@ struct PhotoBucket: Identifiable, Sendable, Equatable {
         self.assetCount = assetCount
         self.totalBytes = totalBytes
         self.assetIDs = assetIDs
+        self.scanStatus = scanStatus
+        self.reclaimableBytes = reclaimableBytes
+    }
+
+    /// Returns a copy of this bucket with updated scan status and reclaimable bytes.
+    func withScanStatus(_ status: BucketScanStatus, reclaimableBytes: Int64? = nil) -> PhotoBucket {
+        PhotoBucket(
+            id: id, granularity: granularity, title: title,
+            year: year, month: month,
+            assetCount: assetCount, totalBytes: totalBytes, assetIDs: assetIDs,
+            week: week, day: day,
+            scanStatus: status,
+            reclaimableBytes: reclaimableBytes ?? self.reclaimableBytes
+        )
     }
 }
 

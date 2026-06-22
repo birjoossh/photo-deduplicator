@@ -51,6 +51,34 @@ final class PhotoKitLibraryService: NSObject, PhotoLibraryServicing, @unchecked 
         return summaries(from: result)
     }
 
+    func fetchAssetsIncrementally(pageSize: Int, onPage: @escaping @Sendable ([AssetSummary]) -> Void) async {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.predicate = NSPredicate(
+            format: "mediaType == %d || mediaType == %d",
+            PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue
+        )
+        let result = PHAsset.fetchAssets(with: options)
+        let total = result.count
+        guard total > 0 else { return }
+
+        // Enumerate in pageSize chunks, calling onPage after each page.
+        // This yields control back to callers (e.g. LibraryViewModel) after each page
+        // so the UI can update incrementally (TDS-209, REQ-127).
+        var offset = 0
+        while offset < total {
+            let end = min(offset + pageSize, total)
+            var page: [AssetSummary] = []
+            page.reserveCapacity(end - offset)
+            result.enumerateObjects(at: IndexSet(integersIn: offset..<end), options: []) { asset, _, _ in
+                guard asset.mediaType == .image || asset.mediaType == .video else { return }
+                page.append(Self.summary(for: asset))
+            }
+            if !page.isEmpty { onPage(page) }
+            offset = end
+        }
+    }
+
     private func summaries(from result: PHFetchResult<PHAsset>) -> [AssetSummary] {
         var out: [AssetSummary] = []
         out.reserveCapacity(result.count)
