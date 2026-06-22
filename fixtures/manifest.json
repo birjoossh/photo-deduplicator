@@ -1,0 +1,122 @@
+{
+  "version": "fixtures-v1",
+  "description": "Executable fixture manifest scaffold for Photo Dedup test coverage.",
+  "fixtures": [
+    {
+      "fixture_id": "exact-duplicate-001",
+      "category": "exact-duplicates",
+      "asset_ids": ["asset-001", "asset-002"],
+      "expected_group_ids": ["group-exact-001"],
+      "expected_group_type": "exact_duplicate",
+      "expected_keep_recommendation": "asset-001",
+      "expected_confidence": "high",
+      "expected_junk_classification": null,
+      "expected_reclaimable_bytes": 2457600,
+      "notes": "Same image bytes saved twice; basic duplicate happy path."
+    },
+    {
+      "fixture_id": "near-duplicate-001",
+      "category": "near-duplicates",
+      "asset_ids": ["asset-101", "asset-102", "asset-103"],
+      "expected_group_ids": ["group-near-001"],
+      "expected_group_type": "near_duplicate",
+      "expected_keep_recommendation": "asset-102",
+      "expected_confidence": "medium",
+      "expected_junk_classification": null,
+      "expected_reclaimable_bytes": 7340032,
+      "notes": "Burst-like cluster with small framing and exposure differences."
+    },
+    {
+      "fixture_id": "low-confidence-001",
+      "category": "low-confidence",
+      "asset_ids": ["asset-201", "asset-202"],
+      "expected_group_ids": ["group-low-001"],
+      "expected_group_type": "near_duplicate",
+      "expected_keep_recommendation": null,
+      "expected_confidence": "neutral",
+      "expected_junk_classification": null,
+      "expected_reclaimable_bytes": 0,
+      "notes": "Too close to call; ranking should degrade to neutral."
+    },
+    {
+      "fixture_id": "junk-screenshot-001",
+      "category": "junk",
+      "asset_ids": ["asset-301"],
+      "expected_group_ids": ["group-junk-001"],
+      "expected_group_type": "screenshot",
+      "expected_keep_recommendation": null,
+      "expected_confidence": "high",
+      "expected_junk_classification": "screenshot",
+      "expected_reclaimable_bytes": 512000,
+      "notes": "Simple screenshot classification path."
+    },
+    {
+      "fixture_id": "junk-video-001",
+      "category": "junk",
+      "asset_ids": ["asset-401"],
+      "expected_group_ids": ["group-junk-002"],
+      "expected_group_type": "large_video",
+      "expected_keep_recommendation": null,
+      "expected_confidence": "high",
+      "expected_junk_classification": "large_video",
+      "expected_reclaimable_bytes": 157286400,
+      "notes": "Large video above threshold should surface in junk review."
+    },
+    {
+      "fixture_id": "boundary-scope-001",
+      "category": "boundary",
+      "asset_ids": ["asset-501", "asset-502", "asset-999"],
+      "expected_group_ids": ["group-boundary-001"],
+      "expected_group_type": "near_duplicate",
+      "expected_keep_recommendation": "asset-501",
+      "expected_confidence": "medium",
+      "expected_junk_classification": null,
+      "expected_reclaimable_bytes": 4194304,
+      "notes": "Only provided scoped assets may appear; non-scoped library assets must be ignored."
+    },
+    {
+      "fixture_id": "share-extension-scope-001",
+      "category": "share-extension",
+      "asset_ids": ["share-asset-A", "share-asset-B"],
+      "library_asset_ids": ["share-asset-A", "share-asset-B", "library-only-C"],
+      "expected_scan_scope": ["share-asset-A", "share-asset-B"],
+      "expected_excluded_ids": ["library-only-C"],
+      "expected_group_type": "near_duplicate",
+      "expected_keep_recommendation": "share-asset-A",
+      "expected_confidence": "medium",
+      "expected_junk_classification": null,
+      "expected_reclaimable_bytes": 3145728,
+      "notes": "Share Extension scope isolation: only the two shared asset IDs must reach the scan scope. The library-only asset 'library-only-C' must never appear in any scan result. Verified by ShareExtensionIntegrationTests (TDS-057, TDS-190, REQ-083)."
+    },
+    {
+      "fixture_id": "grouptype-exact-001",
+      "category": "exact-duplicates",
+      "asset_ids": ["exact-asset-X", "exact-asset-Y"],
+      "expected_group_ids": ["group-exact-xy"],
+      "expected_group_type": "exact_duplicate",
+      "expected_keep_recommendation": "exact-asset-X",
+      "expected_confidence": "high",
+      "expected_junk_classification": null,
+      "expected_reclaimable_bytes": 4200000,
+      "feature_print_closeness": 1.0,
+      "exactDuplicateMin_threshold": 0.985,
+      "notes": "GroupType classification: feature-print closeness >= 0.985 (exactDuplicateMin) must emit .exactDuplicate. Closeness 1.0 (distance 0.0) is the exact-match boundary. Verified by GroupTypeClassificationTests.testExactDuplicateEmittedWhenClosenessAtThreshold (CF-001, TDS-071, REQ-041)."
+    },
+    {
+      "fixture_id": "grouptype-near-002",
+      "category": "near-duplicates",
+      "asset_ids": ["near-asset-P", "near-asset-Q"],
+      "expected_group_ids": ["group-near-pq"],
+      "expected_group_type": "near_duplicate",
+      "expected_keep_recommendation": "near-asset-P",
+      "expected_confidence": "medium",
+      "expected_junk_classification": null,
+      "expected_reclaimable_bytes": 4200000,
+      "feature_print_closeness": 0.95,
+      "feature_print_distance": 0.05,
+      "clusterLinkMin_threshold": 0.88,
+      "exactDuplicateMin_threshold": 0.985,
+      "notes": "GroupType classification: feature-print closeness 0.95 is above clusterLinkMin (0.88) so the pair is linked, but below exactDuplicateMin (0.985) so the group type must be .nearDuplicate. Verified by GroupTypeClassificationTests.testNearDuplicateEmittedWhenClosenessBelow (CF-001, TDS-071, REQ-041)."
+    }
+  ]
+}

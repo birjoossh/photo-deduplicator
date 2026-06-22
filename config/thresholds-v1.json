@@ -1,0 +1,68 @@
+{
+  "version": "thresholds-v1",
+  "notes": "Initial executable threshold scaffold for Photo Dedup. Values are placeholders and must be tuned against fixture sets before release.",
+  "candidate_generation": {
+    "time_window_seconds": 120,
+    "burst_neighbor_distance": 8,
+    "prefilter_similarity_min": 0.72,
+    "max_candidate_pairs_per_asset": 40
+  },
+  "similarity": {
+    "exact_duplicate_min": 0.985,
+    "near_duplicate_min": 0.91,
+    "weak_pair_reject_below": 0.78,
+    "cluster_link_min": 0.88
+  },
+  "ranking": {
+    "confident_winner_margin": 0.12,
+    "neutral_if_margin_below": 0.05,
+    "weights": {
+      "sharpness": 0.35,
+      "resolution": 0.2,
+      "exposure_quality": 0.2,
+      "face_quality": 0.15,
+      "edit_recency": 0.1
+    }
+  },
+  "junk": {
+    "large_video_bytes_min": 104857600,
+    "screenshot_confidence_min": 0.95,
+    "future": {
+      "blur_confidence_min": 0.0,
+      "document_like_confidence_min": 0.0
+    }
+  },
+  "ui_confidence_buckets": {
+    "high": {
+      "min": 0.92,
+      "label": "High confidence"
+    },
+    "medium": {
+      "min": 0.82,
+      "label": "Likely"
+    },
+    "low": {
+      "min": 0.7,
+      "label": "Possible"
+    },
+    "neutral": {
+      "below": 0.7,
+      "label": "Review manually"
+    }
+  },
+  "presentation": {
+    "notes": "Photos-style browser density + time filters (REQ-120..123 / TDS-192..196). Presentation-only; must not affect selection or analysis.",
+    "grid_zoom_columns": [2, 3, 4, 5, 7],
+    "default_zoom_columns": 4,
+    "thumbnail_target_px": 256,
+    "bucket_granularities": ["day", "week", "month", "year"],
+    "default_bucket_granularity": "month"
+  },
+  "streaming": {
+    "notes": "Progressive per-cluster scan results (REQ-125 / TDS-198..200). Emit groups as clusters finalize; keep final set deterministic.",
+    "progressive_results_enabled": true,
+    "emit_on_cluster_finalized": true,
+    "min_emit_interval_ms": 150,
+    "ingest_sub_batch_size": 200
+  }
+}

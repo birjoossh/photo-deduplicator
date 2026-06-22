@@ -1,0 +1,80 @@
+name: Reclaim
+options:
+  bundleIdPrefix: com.brijgupta
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+packages:
+  DedupEngine:
+    path: DedupEngine
+
+targets:
+  Reclaim:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: DedupEngine
+      - target: ShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.brijgupta.reclaim
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Reclaim.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.brijgupta.reclaim.ShareExtension
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+
+  ReclaimTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/ReclaimTests
+    dependencies:
+      - target: Reclaim
+      - package: DedupEngine
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.brijgupta.reclaim.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Reclaim.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Reclaim"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  Reclaim:
+    build:
+      targets:
+        Reclaim: all
+        ReclaimTests: [test]
+    run:
+      storeKitConfiguration: Reclaim.storekit
+    test:
+      targets:
+        - ReclaimTests
+      gatherCoverageData: true

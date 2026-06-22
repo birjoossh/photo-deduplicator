@@ -1,0 +1,88 @@
+{
+  "identifier" : "C0FFEE00-0000-0000-0000-000000000001",
+  "nonRenewingSubscriptions" : [],
+  "products" : [
+    {
+      "displayPrice" : "14.99",
+      "familyShareable" : false,
+      "internalID" : "C0FFEE00-0000-0000-0000-0000000000A3",
+      "localizations" : [
+        {
+          "description" : "Unlimited cleanup, forever. One-time purchase.",
+          "displayName" : "Reclaim Pro — Lifetime",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.brijgupta.reclaim.lifetime",
+      "referenceName" : "Lifetime Unlock",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "0000000000",
+    "_developerTeamID" : "",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : []
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "C0FFEE00-0000-0000-0000-0000000000B1",
+      "localizations" : [],
+      "name" : "Reclaim Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "1.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "C0FFEE00-0000-0000-0000-0000000000A1",
+          "introductoryOffer" : null,
+          "localizations" : [
+            {
+              "description" : "Unlimited cleanup, billed monthly.",
+              "displayName" : "Reclaim Pro — Monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.brijgupta.reclaim.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Monthly",
+          "subscriptionGroupID" : "C0FFEE00-0000-0000-0000-0000000000B1",
+          "type" : "RecurringSubscription"
+        },
+        {
+          "adHocOffers" : [],
+          "codeOffers" : [],
+          "displayPrice" : "11.99",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "C0FFEE00-0000-0000-0000-0000000000A2",
+          "introductoryOffer" : {
+            "internalID" : "C0FFEE00-0000-0000-0000-0000000000C1",
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P3D"
+          },
+          "localizations" : [
+            {
+              "description" : "Unlimited cleanup, billed yearly. 3-day free trial.",
+              "displayName" : "Reclaim Pro — Annual",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "com.brijgupta.reclaim.annual",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Annual",
+          "subscriptionGroupID" : "C0FFEE00-0000-0000-0000-0000000000B1",
+          "type" : "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}
