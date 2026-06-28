@@ -22,6 +22,10 @@
 | REQ-120/121/122/123 Photos-style browser, filters, selection, zoom | TDS-192 to TDS-196, TDS-172 | Bucket browser / Review UI | M1 | Lazy grid must stay memory-bounded; density is presentation-only. |
 | REQ-124 Keep-override at accept | TDS-197, TDS-091, TDS-092, TDS-083 | Ranking / Review UI | M2 | Grouping unchanged when only keep choice changes. |
 | REQ-125 Progressive scan results | TDS-198 to TDS-200, TDS-108 | Pipeline / Review UI | M2 | Emit per finalized cluster; keep final set deterministic. |
+| REQ-128 Accept best copy by default | TDS-215, TDS-206, TDS-079 to TDS-083, TDS-210 | Ranking / Review UI | M4 (claimed) → M6 (reopened) | Preselection must gate on similarity confidence, not ranking margin. |
+| REQ-129 Foldable time buckets | TDS-211, TDS-192, TDS-193, TDS-195, TDS-196 | Bucket browser | M5 | Presentation-only fold; must not change selection or analysis. |
+| REQ-130 Persistent per-bucket metadata cache | TDS-212, TDS-059 to TDS-063, TDS-110, TDS-194 | Library / Bucket browser | M5 | Hydrate on launch, reconcile incrementally; separate from AnalysisCache. |
+| REQ-131 Async responsive loading | TDS-213, TDS-111, TDS-194, TDS-209 | Library / Performance | M5 | All load work off main actor; honor cancellation. |
 
 ## Milestone 1 Tasks
 
@@ -81,6 +85,37 @@
 - Main app and extension can complete end-to-end cleanup.
 - Freemium logic works consistently.
 - Observability, performance baselines, and safety flows are in place.
+
+## Milestone 5 Tasks
+
+New §16 user-feedback requirements (`REQ-128`–`REQ-131`). `REQ-128` is already
+satisfied by M4 confidence-aware preselection (`TDS-206`/`TDS-210`) — keep its
+regression coverage green; no new implementation.
+
+### Foldable buckets and responsive loading
+- Make time buckets foldable (REQ-129 / TDS-211): tapping a bucket header toggles expand/collapse; fold state is presentation-only, per-`PhotoBucket.id`, defaults expanded, and must not change selection (TDS-195), analysis, or aggregation (TDS-193); coexist with the existing tap-to-scan navigation.
+- Add a persistent per-bucket metadata cache (REQ-130 / TDS-212): hydrate the browser from cache on launch, then reconcile incrementally against PhotoKit via `observeChanges` + local-identifier diff (insert new, prune deleted, refresh changed by `modificationDate`); keep separate from the per-asset `AnalysisCache` (TDS-110).
+- Make loading fully async (REQ-131 / TDS-213): run fetch, reconciliation, aggregation, and thumbnail decode off the main actor so the UI never blocks beyond one frame; honor cancellation (TDS-194); cooperate with incremental loading (TDS-209).
+
+### Milestone 5 exit criteria
+- Buckets can be folded/unfolded with no effect on selection or analysis results.
+- App relaunch shows the browser immediately from cache and updates only the delta.
+- The app stays responsive (scroll, tap, fold) throughout loading; tests assert the main thread is not blocked beyond budget.
+
+## Milestone 6 Tasks
+
+Reopened from a user report that `REQ-128` default-accept does not work (tds.md §19).
+
+### Fix default-accept preselection (REQ-128 / REQ-050 / TDS-215)
+- In `App/Engine/AnalysisEngine.swift` (`buildDuplicateGroups`), stop gating `preCheckedIDs` and the default keep on the best-shot ranking margin. Source the gate from the group's similarity/duplicate confidence (`groupConfidence`/`TDS-038`, derived from pairwise `closeness`/`PairConfidence`, mapped via `config` → `ui_confidence_buckets`).
+- For a confidently-duplicate group, always pick a deterministic default keep (highest quality; ties → largest `byteSize`, then newest `creationDate`, then `id`) even when the ranking margin is neutral, and pre-check all non-keep members.
+- Preserve the `REQ-086` guard: when similarity confidence is insufficient, suppress preselection and present a neutral state. The ranking margin governs explanation/labeling only.
+- Rewrite `ConfidencePreselectionTests` cases that assert similar-quality duplicates yield empty preselection; add a low-similarity-confidence test holding the `REQ-086` guard.
+
+### Milestone 6 exit criteria
+- A duplicate group of near-identical-quality copies opens with one copy kept and the rest pre-checked for deletion (no manual selection required).
+- Low-similarity-confidence groups still open neutral (no auto-preselection).
+- Full test suite green via `xcodebuild test` on a simulator.
 
 ## Immediate Follow-ups
 

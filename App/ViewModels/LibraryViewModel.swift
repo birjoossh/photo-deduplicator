@@ -21,6 +21,9 @@ final class LibraryViewModel: ObservableObject {
     let library: PhotoLibraryServicing
     let store: Store
     private let cache: AnalysisCaching?
+    /// Optional persistent per-bucket metadata cache for fast launch hydration (TASK-M5-002,
+    /// REQ-130, TDS-212). Nil means cache is unavailable; all paths degrade gracefully.
+    private let metadataCache: (any BucketMetadataCaching)?
     private let useVision: Bool
     /// Observability sink threaded from AppModel (TASK-M3-005, TDS-125–TDS-136).
     private let analytics: any ObservabilityLogging
@@ -31,12 +34,14 @@ final class LibraryViewModel: ObservableObject {
         library: PhotoLibraryServicing,
         store: Store,
         cache: AnalysisCaching? = nil,
+        metadataCache: (any BucketMetadataCaching)? = nil,
         useVision: Bool = true,
         analytics: any ObservabilityLogging = ObservabilityLogger()
     ) {
         self.library = library
         self.store = store
         self.cache = cache
+        self.metadataCache = metadataCache
         self.useVision = useVision
         self.analytics = analytics
         self.authStatus = library.authorizationStatus
@@ -64,6 +69,24 @@ final class LibraryViewModel: ObservableObject {
         isLoading = true
         defer { isLoading = false }
 
+        // TASK-M5-002: Cache hydration (REQ-130, TDS-212, TDS-194).
+        // Load cached asset summaries first so the grid renders immediately on launch
+        // without waiting for PhotoKit to complete. The full fetch below will reconcile
+        // and provide the authoritative final snapshot.
+        if let metadataCache {
+            let cached = await metadataCache.loadAll()
+            if !cached.isEmpty {
+                // Hydrate from cache BEFORE starting fetchAssetsIncrementally.
+                // This guarantees that buckets appear in the UI immediately on re-launch
+                // (TDS-212 temporal ordering: cache hydration precedes incremental reconcile).
+                // The sequential flow here (await loadAll → applyBuckets → then fetchAssetsIncrementally)
+                // is the structural guarantee for TDS-194's "fast initial display" contract.
+                // Bucketing runs off-MainActor in computeBuckets (TASK-M5-003, TDS-213).
+                let buckets = await Self.computeBuckets(from: cached, statusMap: bucketScanStatusMap)
+                applyBuckets(buckets, assets: cached)
+            }
+        }
+
         // TASK-M4-006: Incremental loading — publish buckets as pages arrive so the
         // home grid shows thumbnails promptly instead of waiting for the full fetch.
         //
@@ -76,35 +99,78 @@ final class LibraryViewModel: ObservableObject {
         // Mid-page UI updates: each `onPage` call also dispatches to MainActor for an
         // incremental snapshot, giving the user early thumbnail rows. These dispatches
         // are fire-and-forget; the final pass below is authoritative.
+        //
+        // TASK-M5-003: Bucketing runs off-MainActor via computeBuckets (TDS-213, TDS-111).
+        // Only the @Published assignments run on MainActor (applyBuckets).
         let collector = PageCollector()
+        let statusMapSnapshot = bucketScanStatusMap   // capture before leaving MainActor
 
         await library.fetchAssetsIncrementally(pageSize: 200) { [collector] page in
             // Collect synchronously (lock-protected) so the page is visible after
             // fetchAssetsIncrementally returns, even if the Task below hasn't run yet.
             collector.add(page)
             // Also dispatch a MainActor snapshot for incremental row display.
+            // Bucketing is done off-actor here (TDS-213).
             let snapshot = collector.snapshot
+            let mapCopy = statusMapSnapshot
             Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.applySnapshot(snapshot)
+                guard let self, !Task.isCancelled else { return }
+                let buckets = await Self.computeBuckets(from: snapshot, statusMap: mapCopy)
+                self.applyBuckets(buckets, assets: snapshot)
             }
         }
 
         // Authoritative final pass — guaranteed to have all pages because
         // fetchAssetsIncrementally has already returned and collector.add is synchronous.
         let finalSnapshot = collector.snapshot
-        applySnapshot(finalSnapshot)
-        allAssets = finalSnapshot
+        let finalBuckets = await Self.computeBuckets(from: finalSnapshot, statusMap: bucketScanStatusMap)
+        applyBuckets(finalBuckets, assets: finalSnapshot)
+
+        // TASK-M5-002: Persist the authoritative snapshot to the cache and prune
+        // assets that are no longer in the live library (TDS-212).
+        if let metadataCache {
+            let liveIDs = Set(finalSnapshot.map(\.id))
+            await metadataCache.store(finalSnapshot)
+            await metadataCache.prune(keeping: liveIDs)
+        }
     }
 
-    /// Apply a full assets snapshot to all bucket arrays, preserving scan statuses.
-    private func applySnapshot(_ assets: [AssetSummary]) {
-        let statusMap = bucketScanStatusMap
+    /// Computes all four bucket arrays off the main actor (TASK-M5-003, TDS-213, TDS-111).
+    /// Only CPU-bound Bucketing work — no @Published writes — so it is safe to run
+    /// in a detached context. Returns a tuple consumed by `applyBuckets` on MainActor.
+    private static func computeBuckets(
+        from assets: [AssetSummary],
+        statusMap: [String: (BucketScanStatus, Int64?)]
+    ) async -> BucketSet {
+        // Run the four Bucketing calls in a Task.detached so they execute off the
+        // MainActor, even if this function is called from a @MainActor context (TDS-213).
+        return await Task.detached(priority: .userInitiated) {
+            let month = Bucketing.monthBuckets(from: assets).map { Self.applyStatusStatic($0, from: statusMap) }
+            let year  = Bucketing.yearBuckets(from: assets).map  { Self.applyStatusStatic($0, from: statusMap) }
+            let week  = Bucketing.weekBuckets(from: assets).map  { Self.applyStatusStatic($0, from: statusMap) }
+            let day   = Bucketing.dayBuckets(from: assets).map   { Self.applyStatusStatic($0, from: statusMap) }
+            return BucketSet(month: month, year: year, week: week, day: day)
+        }.value
+    }
+
+    /// Applies precomputed bucket arrays to @Published vars. Must run on MainActor.
+    private func applyBuckets(_ buckets: BucketSet, assets: [AssetSummary]) {
         allAssets = assets
-        monthBuckets = Bucketing.monthBuckets(from: assets).map { applyStatus($0, from: statusMap) }
-        yearBuckets  = Bucketing.yearBuckets(from: assets).map  { applyStatus($0, from: statusMap) }
-        weekBuckets  = Bucketing.weekBuckets(from: assets).map  { applyStatus($0, from: statusMap) }
-        dayBuckets   = Bucketing.dayBuckets(from: assets).map   { applyStatus($0, from: statusMap) }
+        monthBuckets = buckets.month
+        yearBuckets  = buckets.year
+        weekBuckets  = buckets.week
+        dayBuckets   = buckets.day
+    }
+
+    /// Static helper for off-actor use by `computeBuckets` (TDS-213).
+    /// `nonisolated` so it can be called from the `Task.detached` body in `computeBuckets`
+    /// without requiring MainActor isolation.
+    nonisolated private static func applyStatusStatic(
+        _ bucket: PhotoBucket,
+        from map: [String: (BucketScanStatus, Int64?)]
+    ) -> PhotoBucket {
+        guard let (status, reclaimable) = map[bucket.id] else { return bucket }
+        return bucket.withScanStatus(status, reclaimableBytes: reclaimable)
     }
 
     // MARK: - Bucket scan-status tracking (TASK-M4-002, TDS-204, REQ-047)
@@ -192,6 +258,15 @@ final class LibraryViewModel: ObservableObject {
             onBucketStatusChange: onBucketStatusChange
         )
     }
+}
+
+/// Value type carrying the four computed bucket arrays (TASK-M5-003, TDS-213).
+/// Produced off-MainActor by `computeBuckets` and consumed on MainActor by `applyBuckets`.
+struct BucketSet: Sendable {
+    let month: [PhotoBucket]
+    let year:  [PhotoBucket]
+    let week:  [PhotoBucket]
+    let day:   [PhotoBucket]
 }
 
 /// Thread-safe page collector for incremental asset fetching (TASK-M4-006).

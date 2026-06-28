@@ -55,6 +55,28 @@ actually delivered (see `tds.md` §17 and `full-traceability-matrix.md` M4 index
 - [x] **TASK-M4-005** Add a Settings-backed config toggle for screenshot / large-video junk detection that stays ON by default (preserving `REQ-066`/`REQ-081`) and produces no junk groups when the user turns it off (`REQ-126`; `TDS-208`).
 - [x] **TASK-M4-006** Load the home thumbnail grid incrementally so photos appear as they are fetched instead of after the full-library fetch completes (`REQ-127`; `TDS-209`).
 
+## Milestone 5
+
+New §16 user-feedback requirements (`REQ-128`–`REQ-131`, prd.md §16, tds.md §18).
+`REQ-128` (accept the best copy by default) is verified already satisfied by M4
+confidence-aware preselection (`TDS-206`, `TDS-210`) and carries no new task — only
+the existing regression-guard coverage (`ConfidencePreselectionTests`,
+`KeepOverrideTests`).
+
+- [x] **TASK-M5-001** Make time buckets foldable so tapping a bucket header toggles expand/collapse, presentation-only and without altering selection, analysis, or aggregation (`REQ-129`; `TDS-211`, `TDS-192`, `TDS-193`, `TDS-195`, `TDS-196`).
+- [x] **TASK-M5-002** Add a persistent per-bucket library-metadata cache that hydrates the browser on launch and reconciles incrementally against PhotoKit (add/remove/modify diff) instead of full re-fetch; keep it distinct from the per-asset `AnalysisCache` (`REQ-130`; `TDS-212`, `TDS-059`–`TDS-063`, `TDS-110`, `TDS-194`).
+- [x] **TASK-M5-003** Move library fetch, reconciliation, aggregation, and thumbnail decode off the main actor so the app stays responsive while loading (no main-thread block beyond one frame); honor cancellation (`REQ-131`; `TDS-213`, `TDS-111`, `TDS-194`, `TDS-209`).
+
+## Milestone 6
+
+Reopened after a user report (2026-06-23) that `REQ-128` ("accept the best copy by
+default") does not work — the user must manually select a copy to keep. Verification
+traced it to preselection being gated on the best-shot ranking margin instead of the
+group's duplicate-similarity confidence (see `tds.md` §19 and the M6 index in
+`full-traceability-matrix.md`). Supersedes the `TDS-210` "already satisfied" claim.
+
+- [x] **TASK-M6-001** Gate removal preselection and the default kept copy on the group's similarity/duplicate confidence (not the quality-ranking margin): a confidently-duplicate group of similar-quality copies must default to keeping one deterministic copy and pre-checking the rest, while genuinely low-similarity-confidence groups keep the `REQ-086` neutral guard; correct the tests that encoded the bug (`REQ-128`, `REQ-050`, `REQ-086`; `TDS-215`, `TDS-216`, `TDS-009`, `TDS-038`, `TDS-083`, `TDS-104`, `TDS-191`, `TDS-206`). Supersedes the `TDS-210` assessment of `REQ-128`.
+
 ## Cross-Cutting Tasks
 
 - [x] **TASK-X-001** Keep `full-traceability-matrix.md` updated when requirements change.

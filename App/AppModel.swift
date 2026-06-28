@@ -27,13 +27,23 @@ final class AppModel: ObservableObject {
         let library = PhotoKitLibraryService()
         let store = Store()
         let cache = try? AnalysisCache()
+        // TASK-M5-002: Separate BucketMetadataCache store ("ReclaimBrowserMetadata").
+        // Graceful degradation: if the container fails to initialize, metadataCache is nil
+        // and the cache hydration path in LibraryViewModel is skipped (TDS-063, TDS-110).
+        let metadataCache = try? BucketMetadataCache()
         let bridge = AppGroupBridge()
         self.library = library
         self.store = store
         self.cache = cache
         self.analytics = analytics
         self.bridge = bridge
-        self.libraryVM = LibraryViewModel(library: library, store: store, cache: cache, analytics: analytics)
+        self.libraryVM = LibraryViewModel(
+            library: library,
+            store: store,
+            cache: cache,
+            metadataCache: metadataCache,
+            analytics: analytics
+        )
 
         store.start()
         library.observeChanges { [weak self] in

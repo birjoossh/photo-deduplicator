@@ -1,5 +1,31 @@
 import SwiftUI
 
+// MARK: - Fold state (TASK-M5-001, REQ-129, TDS-211, TDS-195)
+
+/// Per-session fold state for bucket headers. Lives in the view layer only —
+/// never reaches LibraryViewModel (TDS-211, TDS-195, TDS-196).
+///
+/// Using a value type (struct) makes the toggle logic directly unit-testable
+/// without a SwiftUI view host (see FoldableBucketTests).
+struct FoldState: Equatable {
+    private(set) var collapsedIDs: Set<String> = []
+
+    /// Toggles the collapsed state of the given bucket id.
+    /// Does NOT interact with selection or aggregation (TDS-193, TDS-195).
+    mutating func toggle(id: String) {
+        if collapsedIDs.contains(id) {
+            collapsedIDs.remove(id)
+        } else {
+            collapsedIDs.insert(id)
+        }
+    }
+
+    /// Returns true when the bucket with the given id is currently collapsed.
+    func isCollapsed(id: String) -> Bool {
+        collapsedIDs.contains(id)
+    }
+}
+
 /// Apple Photos–style lazy thumbnail grid home screen (TASK-M1-008, TASK-M1-009).
 ///
 /// - Granularity tabs: Day / Week / Month / Year (REQ-120, REQ-121; TDS-192, TDS-193)
@@ -7,9 +33,11 @@ import SwiftUI
 /// - Per-asset selection with checkmark overlay (REQ-122; TDS-194)
 /// - Bottom bar with selected count (TDS-195)
 /// - Pinch-to-zoom steps through `PresentationConfig.gridZoomColumns` (REQ-123; TDS-196)
+/// - Foldable bucket headers via chevron toggle (REQ-129; TDS-211)
 ///
 /// Selection is ENTIRELY separate from analysis. Column count changes never affect
-/// `selectedAssetIDs` (TDS-196).
+/// `selectedAssetIDs` (TDS-196). Fold state is ENTIRELY separate from selection —
+/// collapsing a bucket never alters `selectedAssetIDs` (TDS-195).
 struct ThumbnailGridView: View {
     @EnvironmentObject private var libraryVM: LibraryViewModel
 
@@ -18,6 +46,11 @@ struct ThumbnailGridView: View {
 
     /// Accumulated magnification gesture scale (resets after each gesture ends).
     @State private var magnifyScale: CGFloat = 1.0
+
+    /// Per-session fold state for time buckets (REQ-129, TDS-211).
+    /// Survives granularity changes because it is @State on the persistent view instance.
+    /// Never touches selectedAssetIDs (TDS-195).
+    @State private var foldState: FoldState = FoldState()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,21 +125,32 @@ struct ThumbnailGridView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, pinnedViews: .sectionHeaders) {
                     ForEach(libraryVM.buckets) { bucket in
-                        Section(header: BucketSectionHeader(bucket: bucket)) {
-                            LazyVGrid(
-                                columns: Array(
-                                    repeating: GridItem(.flexible(), spacing: 2),
-                                    count: currentColumns
-                                ),
-                                spacing: 2
-                            ) {
-                                ForEach(bucket.assetIDs, id: \.self) { assetID in
-                                    ThumbnailCell(
-                                        assetID: assetID,
-                                        isSelected: libraryVM.selectedAssetIDs.contains(assetID),
-                                        cellSize: cellSize
-                                    )
-                                    .onTapGesture { libraryVM.toggleAsset(assetID) }
+                        Section(
+                            header: BucketSectionHeader(
+                                bucket: bucket,
+                                isCollapsed: foldState.isCollapsed(id: bucket.id),
+                                onToggleCollapse: { foldState.toggle(id: bucket.id) }
+                            )
+                        ) {
+                            // Conditionally omit grid body when bucket is collapsed (TDS-211).
+                            // selectedAssetIDs is NOT read or written here — fold is purely
+                            // presentational (TDS-195).
+                            if !foldState.isCollapsed(id: bucket.id) {
+                                LazyVGrid(
+                                    columns: Array(
+                                        repeating: GridItem(.flexible(), spacing: 2),
+                                        count: currentColumns
+                                    ),
+                                    spacing: 2
+                                ) {
+                                    ForEach(bucket.assetIDs, id: \.self) { assetID in
+                                        ThumbnailCell(
+                                            assetID: assetID,
+                                            isSelected: libraryVM.selectedAssetIDs.contains(assetID),
+                                            cellSize: cellSize
+                                        )
+                                        .onTapGesture { libraryVM.toggleAsset(assetID) }
+                                    }
                                 }
                             }
                         }
@@ -192,6 +236,11 @@ struct ThumbnailGridView: View {
 
 private struct BucketSectionHeader: View {
     let bucket: PhotoBucket
+    /// Whether the bucket body is currently collapsed (TDS-211, REQ-129).
+    let isCollapsed: Bool
+    /// Callback to toggle collapsed state. Pure view-layer — no VM call (TDS-195).
+    let onToggleCollapse: () -> Void
+
     @EnvironmentObject private var libraryVM: LibraryViewModel
 
     private var allSelected: Bool {
@@ -200,12 +249,24 @@ private struct BucketSectionHeader: View {
 
     var body: some View {
         HStack {
+            // Chevron fold toggle (REQ-129, TDS-211).
+            // Distinct from the select-all circle button — tap targets are separate.
+            // This button calls onToggleCollapse only — it never touches selectedAssetIDs (TDS-195).
+            Button(action: onToggleCollapse) {
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.caption.bold())
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 20, height: 20)
+            }
+            .accessibilityLabel(isCollapsed ? "Expand bucket" : "Collapse bucket")
+
             Text(bucket.title)
                 .font(.subheadline.bold())
             Text("(\(bucket.assetCount))")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
             Spacer()
+            // Select-all circle button — unchanged; calls LibraryViewModel.toggleBucket (TDS-194).
             Button {
                 libraryVM.toggleBucket(bucket)
             } label: {

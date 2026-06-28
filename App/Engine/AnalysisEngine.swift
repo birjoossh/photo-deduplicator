@@ -74,6 +74,18 @@ struct AnalysisEngine: Sendable {
     var featurePrinter: FeaturePrinting?    // nil disables Stage-2
     var cache: AnalysisCaching?             // nil disables incremental cache
 
+    /// Floor closeness for dHash-formed clusters (TDS-215, TASK-M6-001).
+    ///
+    /// Any cluster that survived dHash clustering passed `Thresholds.hammingThreshold`
+    /// (8 bits out of 64). The worst-case closeness for a surviving cluster is:
+    ///   1 - hammingThreshold/64 = 1 - 8/64 = 0.875
+    /// This is above `Thresholds.confidenceBucketMediumMin` (0.82), so any dHash-formed
+    /// cluster maps to at least `.medium` similarity confidence → preselection enabled.
+    ///
+    /// This constant tracks `Thresholds.hammingThreshold` automatically so that if the
+    /// threshold is tightened, the floor rises accordingly.
+    private let dHashClusterCloseness: Double = 1.0 - Double(Thresholds.hammingThreshold) / 64.0
+
     struct Progress: Sendable {
         var analyzed: Int
         var total: Int
@@ -221,7 +233,12 @@ struct AnalysisEngine: Sendable {
                     // to the final pass for performance. ADR-M4-001).
                     let members = cluster.compactMap { byID[$0] }
                     guard members.count > 1 else { continue }
-                    let clusterGroups = buildDuplicateGroups(from: members, quality: quality, byID: byID)
+                    // TASK-M6-001: pass dHashClusterCloseness as maxPairCloseness for the
+                    // dHash-only mid-ingest path (no Vision confirmation yet; ADR-M4-001).
+                    let clusterGroups = buildDuplicateGroups(
+                        from: members, quality: quality, byID: byID,
+                        maxPairCloseness: dHashClusterCloseness
+                    )
                     emit(clusterGroups)
                     emittedClusterKeys.insert(clusterKey)
                 }
@@ -280,7 +297,12 @@ struct AnalysisEngine: Sendable {
                 let members = subcluster.compactMap { byID[$0] }
                 guard members.count > 1 else { continue }
 
-                let clusterGroups = buildDuplicateGroups(from: members, quality: quality, byID: byID, pairConfidences: confidences)
+                // TASK-M6-001: pass maxPairCloseness from Stage-2 pair confidences (TDS-215).
+                let clusterGroups = buildDuplicateGroups(
+                    from: members, quality: quality, byID: byID,
+                    pairConfidences: confidences,
+                    maxPairCloseness: confidences.map(\.closeness).max() ?? 0.0
+                )
                 duplicateMemberIDs.formUnion(members.map(\.id))
                 groups.append(contentsOf: clusterGroups)
 
@@ -327,7 +349,11 @@ struct AnalysisEngine: Sendable {
             let members = cluster.compactMap { byID[$0] }
             guard members.count > 1 else { continue }
 
-            let clusterGroups = buildDuplicateGroups(from: members, quality: quality, byID: byID)
+            // TASK-M6-001: pass dHashClusterCloseness as maxPairCloseness for the dHash-only path.
+            let clusterGroups = buildDuplicateGroups(
+                from: members, quality: quality, byID: byID,
+                maxPairCloseness: dHashClusterCloseness
+            )
             duplicateMemberIDs.formUnion(members.map(\.id))
             groups.append(contentsOf: clusterGroups)
 
@@ -372,61 +398,92 @@ struct AnalysisEngine: Sendable {
     /// Ranking (TDS-079–TDS-083) runs after all cluster members are known (TDS-081).
     ///
     /// - Parameter pairConfidences: Per-pair confidence records from `splitByFeaturePrint`
-    ///   (CF-001, REQ-041, TDS-069, TDS-071). Pass `[]` when Stage-2 is not active;
-    ///   `maxCloseness` then falls to 0.0 and the group type defaults to `.nearDuplicate`.
+    ///   (CF-001, REQ-041, TDS-069, TDS-071). Pass `[]` when Stage-2 is not active.
+    ///   The caller computes closeness from these for the Stage-2 path.
+    /// - Parameter maxPairCloseness: The highest pairwise similarity closeness available
+    ///   for this cluster. Provided by the caller:
+    ///   - Stage-2 path: `pairConfidences.map(\.closeness).max() ?? 0.0`
+    ///   - dHash-only path: `dHashClusterCloseness` (floor derived from hammingThreshold)
+    ///   This value gates `keepID` and `preCheckedIDs` via `groupSimilarityConfidence`
+    ///   (TDS-215, TDS-216). It is NOT derived from ranking margin.
     private func buildDuplicateGroups(
         from members: [AssetSummary],
         quality: [String: Double],
         byID: [String: AssetSummary],
-        pairConfidences: [PairConfidence] = []
+        pairConfidences: [PairConfidence] = [],
+        maxPairCloseness: Double = 0.0
     ) -> [ReviewGroup] {
         let scored = members.map { (id: $0.id, score: quality[$0.id] ?? 0) }
         let orderedByQuality = members.sorted { (quality[$0.id] ?? 0) > (quality[$1.id] ?? 0) }
 
-        // Compute ranking margin for neutral fallback (TDS-083, TDS-150).
+        // Compute ranking margin and ranking confidence (TDS-083, TDS-150).
+        // confidenceBucket governs explanation/labeling only (TDS-009, TDS-083, TDS-104).
+        // It must NOT gate preselection (TDS-215, TDS-216). REQ-086 guard uses
+        // groupSimilarityConfidence derived from maxPairCloseness instead.
         let sortedScores = scored.map(\.score).sorted(by: >)
         let topScore = sortedScores.first ?? 0
         let secondScore = sortedScores.dropFirst().first ?? 0
         let margin = topScore - secondScore
-
-        // Neutral fallback: if margin < neutralIfMarginBelow, no confident keep (REQ-086).
         let confidenceBucket = ConfidenceBucket.from(margin: margin)
+
+        // TASK-M6-001 / TDS-215: Derive group similarity confidence from maxPairCloseness,
+        // NOT from the ranking margin. This separates the two concepts:
+        //   - confidenceBucket (from margin): governs ranking explanation/labeling
+        //   - groupSimilarityConfidence (from closeness): governs preselection gating
+        let groupSimilarityConfidence = ConfidenceBucket.from(closeness: maxPairCloseness)
+
+        // TASK-M6-001 / TDS-216 / REQ-128: Gate keepID on groupSimilarityConfidence.
+        // For confidently-duplicate groups, always pick a deterministic keep — even when
+        // the quality scores are nearly equal (ranking margin ≈ 0).
+        // REQ-086: genuinely low-similarity groups (.neutral) stay neutral — no keep, no preselection.
         let keepID: String?
-        if confidenceBucket == .neutral {
-            keepID = nil   // neutral recommendation
+        if groupSimilarityConfidence == .neutral {
+            keepID = nil   // REQ-086: no keep for genuinely uncertain groups
         } else {
-            keepID = QualityScore.bestShot(scored) ?? orderedByQuality.first?.id
+            // Deterministic keep: best quality first; tiebreak by byteSize desc, creationDate desc, id asc.
+            let bestByQuality = QualityScore.bestShot(scored)
+            if let best = bestByQuality {
+                keepID = best
+            } else {
+                // All quality scores equal — apply deterministic tiebreak (TDS-191).
+                let tiebroken = orderedByQuality.sorted { a, b in
+                    if a.byteSize != b.byteSize { return a.byteSize > b.byteSize }
+                    if a.creationDate != b.creationDate { return a.creationDate > b.creationDate }
+                    return a.id < b.id
+                }
+                keepID = tiebroken.first?.id
+            }
         }
 
-        // Build explanation tags based on dominant signal.
+        // Build explanation tags based on dominant ranking signal (TDS-044).
         let explanationTags = buildExplanationTags(
             members: orderedByQuality,
             keepID: keepID,
             quality: quality
         )
 
-        // Determine group type from maximum intra-cluster feature-print closeness.
-        // CF-001 (REQ-041, TDS-037, TDS-069, TDS-071): derive GroupType from pairConfidences
-        // threaded in from splitByFeaturePrint. When pairConfidences is empty (Stage-2
-        // disabled), maxCloseness falls to 0.0 and the group type defaults to .nearDuplicate,
-        // preserving the pre-CF-001 behavior for the dHash-only path.
-        let maxCloseness = pairConfidences.map(\.closeness).max() ?? 0.0
-        let groupType: GroupType = maxCloseness >= Thresholds.exactDuplicateMin
+        // Determine group type from maxPairCloseness (replaces the per-pair max() inside
+        // the function body). CF-001 (REQ-041, TDS-037, TDS-069, TDS-071): when
+        // maxPairCloseness is 0.0 (dHash-only path), group type defaults to .nearDuplicate,
+        // preserving the pre-CF-001 behavior.
+        let groupType: GroupType = maxPairCloseness >= Thresholds.exactDuplicateMin
             ? .exactDuplicate
             : .nearDuplicate
 
-        // Group confidence: use top quality score as a proxy.
-        let groupConfidence = topScore
+        // groupConfidence reflects similarity closeness (TDS-215), not ranking quality.
+        let groupConfidence = maxPairCloseness
 
         let keep = keepID
-        // TDS-206 / REQ-086: only pre-check removals for medium/high confidence groups.
-        // Neutral and low groups never pre-check any member — the user must decide.
-        // NOTE: junkGroup(...) at line 400 uses all-checked semantics by design (do NOT change it).
+        // TASK-M6-001 / TDS-216 / REQ-086: Gate preCheckedIDs on groupSimilarityConfidence,
+        // NOT on confidenceBucket (the ranking signal).
+        // NOTE: junkGroup(...) uses all-checked semantics by design — do NOT change it.
         let preChecked: Set<String>
-        switch confidenceBucket {
-        case .neutral, .low:
-            preChecked = []    // REQ-086: never present probabilistic suggestion as certainty
-        case .medium, .high:
+        switch groupSimilarityConfidence {
+        case .neutral:
+            preChecked = []    // REQ-086: never present uncertain suggestion as certainty
+        case .low, .medium, .high:
+            // Any pair that clears confidenceBucketLowMin (0.70) is genuinely similar.
+            // Pre-check all non-keep members so the best copy is accepted by default (REQ-128).
             preChecked = Set(orderedByQuality.map(\.id)).subtracting(Set([keep].compactMap { $0 }))
         }
 
@@ -435,7 +492,7 @@ struct AnalysisEngine: Sendable {
             groupID: groupID,
             keepAssetID: keepID,
             rankingScores: Dictionary(uniqueKeysWithValues: scored.map { ($0.id, $0.score) }),
-            confidenceBucket: confidenceBucket,
+            confidenceBucket: confidenceBucket,   // ranking label — unchanged meaning
             explanationTags: explanationTags
         )
 
@@ -451,7 +508,7 @@ struct AnalysisEngine: Sendable {
             suggestedKeepID: keep,
             preCheckedIDs: preChecked,
             groupType: groupType,
-            groupConfidence: groupConfidence,
+            groupConfidence: groupConfidence,   // now similarity closeness (TDS-215)
             keepRecommendation: keepRec,
             groupTags: groupTags
         )]

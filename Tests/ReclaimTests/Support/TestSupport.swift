@@ -156,6 +156,44 @@ final class MockPhotoLibrary: PhotoLibraryServicing, @unchecked Sendable {
     func observeChanges(_ onChange: @escaping @Sendable () -> Void) {}
 }
 
+/// In-memory stub for `BucketMetadataCaching`, used in tests (TASK-M5-002, TDS-212).
+/// Thread-safe via NSLock; mirrors the `StubCache` pattern for `AnalysisCaching`.
+final class StubBucketMetadataCache: BucketMetadataCaching, @unchecked Sendable {
+    private var storeMap: [String: AssetSummary] = [:]
+    private let lock = NSLock()
+
+    /// Tracks how many times `store` was called (for assertion in cache-wiring tests).
+    private(set) var storeCallCount = 0
+    /// Tracks how many times `prune` was called.
+    private(set) var pruneCallCount = 0
+
+    func loadAll() async -> [AssetSummary] {
+        lock.withLock { Array(storeMap.values) }
+    }
+    func store(_ summaries: [AssetSummary]) async {
+        lock.withLock {
+            for s in summaries { storeMap[s.id] = s }
+            storeCallCount += 1
+        }
+    }
+    func prune(keeping liveIDs: Set<String>) async {
+        lock.withLock {
+            storeMap = storeMap.filter { liveIDs.contains($0.key) }
+            pruneCallCount += 1
+        }
+    }
+    func update(_ summaries: [AssetSummary]) async {
+        lock.withLock {
+            for s in summaries {
+                if storeMap[s.id] != nil { storeMap[s.id] = s }
+            }
+        }
+    }
+    func count() async -> Int {
+        lock.withLock { storeMap.count }
+    }
+}
+
 /// Multi-page mock that emits assets in pages of `pageSize`, used to test incremental loading.
 final class MultiPageMockPhotoLibrary: PhotoLibraryServicing, @unchecked Sendable {
     var status: PhotoAuthStatus

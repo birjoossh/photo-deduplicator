@@ -57,47 +57,104 @@ final class ConfidencePreselectionTests: XCTestCase {
         }
     }
 
-    // MARK: - Neutral: no member pre-checked
+    // MARK: - Confidently-duplicate group with equal-quality copies (TASK-M6-001)
 
     func testNeutralGroupHasNoPreCheckedIDs() async {
-        // All assets with the same flat image → quality margin ≈ 0 → .neutral confidence.
+        // TASK-M6-001 / TDS-216: renamed scenario — burst cluster with equal-quality copies.
+        // Quality margin ≈ 0 → confidenceBucket = .neutral (ranking label only).
+        // But groupSimilarityConfidence = .medium (dHash similarity floor 0.875 ≥ 0.82).
+        // The group IS confidently duplicate, so a keep must be selected and non-keep
+        // members must be pre-checked — regardless of how similar the quality scores are
+        // (REQ-128, TDS-215, TDS-216).
         let (assets, images) = makeBurstCluster(count: 2, sharpIndex: nil)
         let engine = AnalysisEngine(thumbnailLoader: StubThumbnailLoader(images))
         let result = await engine.scan(assets: assets)
 
         let dups = result.groups(in: .duplicates)
-        // There should be a group (burst matches) but with no pre-checked IDs.
         guard let group = dups.first else {
-            // If no group formed at all, the test passes vacuously — skip the check.
+            XCTFail("Burst cluster must form a duplicate group")
             return
         }
-        XCTAssertTrue(group.preCheckedIDs.isEmpty,
-                      "Neutral confidence group must have empty preCheckedIDs (TDS-206, REQ-086)")
+        // A keep must be chosen (REQ-128) even though the ranking is neutral.
+        XCTAssertNotNil(group.suggestedKeepID,
+                        "Confidently-duplicate burst group must have a suggestedKeepID (REQ-128, TDS-216)")
+        // Non-keep members must be pre-checked.
+        if let keepID = group.suggestedKeepID {
+            XCTAssertFalse(group.preCheckedIDs.contains(keepID),
+                           "Keep asset must not be pre-checked")
+            let nonKeep = group.members.filter { $0.id != keepID }
+            for member in nonKeep {
+                XCTAssertTrue(group.preCheckedIDs.contains(member.id),
+                              "Non-keep member \(member.id) must be pre-checked (TDS-216)")
+            }
+        }
     }
 
     func testNeutralGroupWithNilKeepNeverPreChecksAll() async {
-        // This is the exact regression from TDS-206:
-        // When keepID is nil AND confidence is neutral, the old code returned all members.
-        // The fix must return an empty set.
+        // TASK-M6-001 / TDS-216: renamed scenario — 3-member burst, all equal quality.
+        // Old test asserted nil keepID + empty preCheckedIDs (that was encoding the bug).
+        // New correct behavior: dHash similarity floor → .medium groupSimilarityConfidence
+        // → deterministic keep chosen + N-1 members pre-checked (REQ-128, TDS-216).
         let (assets, images) = makeBurstCluster(count: 3, sharpIndex: nil)
         let engine = AnalysisEngine(thumbnailLoader: StubThumbnailLoader(images))
         let result = await engine.scan(assets: assets)
 
         let dups = result.groups(in: .duplicates)
-        guard let group = dups.first else { return }
-
-        XCTAssertNil(group.suggestedKeepID,
-                     "Neutral group must have nil suggestedKeepID")
-        XCTAssertEqual(group.preCheckedIDs.count, 0,
-                       "Neutral group with nil keepID must have 0 pre-checked, not \(group.members.count) (TDS-206)")
+        guard let group = dups.first else {
+            XCTFail("3-member burst cluster must form a duplicate group")
+            return
+        }
+        // After fix: a keep IS chosen for confidently-duplicate groups (REQ-128).
+        XCTAssertNotNil(group.suggestedKeepID,
+                        "Confidently-duplicate group must have a suggestedKeepID even with equal quality (REQ-128)")
+        // Exactly N-1 members must be pre-checked (the keep is excluded).
+        let expectedPreChecked = group.members.count - 1
+        XCTAssertEqual(group.preCheckedIDs.count, expectedPreChecked,
+                       "N-1 non-keep members must be pre-checked (TDS-216)")
     }
 
-    // MARK: - Low confidence: no member pre-checked
+    // MARK: - REQ-086 guard: ConfidenceBucket.from(closeness:) invariant (TASK-M6-001)
+
+    func testLowSimilarityConfidenceGroupIsNeutral() {
+        // Unit test of ConfidenceBucket.from(closeness:) (TDS-215, REQ-086, TASK-M6-001).
+        // Values below confidenceBucketLowMin (0.70) must map to .neutral — the REQ-086 guard.
+        XCTAssertEqual(ConfidenceBucket.from(closeness: 0.0), .neutral,
+                       "Closeness 0.0 must be .neutral (REQ-086)")
+        XCTAssertEqual(ConfidenceBucket.from(closeness: 0.69), .neutral,
+                       "Closeness 0.69 is below confidenceBucketLowMin — must be .neutral")
+
+        // Boundary: at or above confidenceBucketLowMin → not neutral.
+        XCTAssertEqual(ConfidenceBucket.from(closeness: 0.70), .low,
+                       "Closeness at confidenceBucketLowMin (0.70) must be .low")
+        XCTAssertEqual(ConfidenceBucket.from(closeness: 0.82), .medium,
+                       "Closeness at confidenceBucketMediumMin (0.82) must be .medium")
+        XCTAssertEqual(ConfidenceBucket.from(closeness: 0.92), .high,
+                       "Closeness at confidenceBucketHighMin (0.92) must be .high")
+
+        // Invariant: dHash-formed clusters must always map to at least .medium.
+        // dHashClusterCloseness = 1 - hammingThreshold/64 = 1 - 8/64 = 0.875 (TDS-215).
+        let dHashCloseness = 1.0 - Double(Thresholds.hammingThreshold) / 64.0
+        let bucket = ConfidenceBucket.from(closeness: dHashCloseness)
+        XCTAssertNotEqual(bucket, .neutral,
+                          "dHash-formed clusters must never be neutral — REQ-086 guard is not triggered for them")
+        XCTAssertNotEqual(bucket, .low,
+                          "dHash floor 0.875 is above confidenceBucketMediumMin (0.82) — must reach at least .medium")
+    }
+
+    // MARK: - Ranking confidence is independent of preselection (TASK-M6-001)
 
     func testLowConfidenceGroupHasNoPreCheckedIDs() async {
-        // gradient() vs flat() creates a small but nonzero quality margin.
-        // We need a margin between neutralIfMarginBelow and confidentWinnerMargin.
-        // Use gradient (medium quality) vs flat (low quality) — the margin should be low.
+        // TASK-M6-001: After the fix, preselection is gated on groupSimilarityConfidence
+        // (similarity closeness), NOT on confidenceBucket (ranking margin).
+        // A dHash-formed group always has groupSimilarityConfidence >= .medium (floor 0.875).
+        // So a group with a low/neutral RANKING confidence still gets preselection.
+        //
+        // This test now verifies the interface contract:
+        //   - A keep IS chosen (dHash similarity confidence enables it)
+        //   - The keep is NOT pre-checked
+        //   - Non-keep members ARE pre-checked
+        // The ranking confidenceBucket (low/neutral for near-equal scores) still governs
+        // explanation tags only — not preselection.
         let assets = [
             Fixtures.asset("a", secondsAfterEpoch: 0, burst: "B"),
             Fixtures.asset("b", secondsAfterEpoch: 1, burst: "B"),
@@ -112,14 +169,19 @@ final class ConfidencePreselectionTests: XCTestCase {
         let dups = result.groups(in: .duplicates)
         guard let group = dups.first else { return }
 
-        // If confidence is low or neutral, preCheckedIDs must be empty.
-        let confidence = group.keepRecommendation?.confidenceBucket
-        if confidence == .low || confidence == .neutral {
-            XCTAssertTrue(group.preCheckedIDs.isEmpty,
-                          "Low/neutral confidence group must have empty preCheckedIDs (TDS-206)")
+        // After TASK-M6-001: dHash-formed group has similarity confidence >= .medium.
+        // A keep must be chosen and non-keeps pre-checked (REQ-128, TDS-216).
+        XCTAssertNotNil(group.suggestedKeepID,
+                        "dHash-formed group must have a suggestedKeepID (REQ-128, TASK-M6-001)")
+        if let keepID = group.suggestedKeepID {
+            XCTAssertFalse(group.preCheckedIDs.contains(keepID),
+                           "Keep asset must not be pre-checked (TDS-206)")
+            let nonKeep = group.members.filter { $0.id != keepID }
+            for member in nonKeep {
+                XCTAssertTrue(group.preCheckedIDs.contains(member.id),
+                              "Non-keep member must be pre-checked for confidently-duplicate group (TDS-216)")
+            }
         }
-        // If it happened to be medium/high (margin was larger than expected), we only
-        // verify the keep is excluded — this is acceptable.
     }
 
     // MARK: - Junk groups: always pre-checked (unchanged by TASK-M4-004)

@@ -223,3 +223,7 @@ v1 is ready for implementation when:
 ## 16. User feedback
 - **REQ-126** Continue to identify screenshots and large videos by default (preserving REQ-066 and REQ-081), but make this behavior user-configurable so the user can choose whether to include them.
 - **REQ-127** When the user open the app, loading of photos is very slow. Show the pics as it is loaded rather than waiting for whole batch to finish. 
+- **REQ-128** When presenting the results to the users, accept the best copy
+- **REQ-129** Make the time buckets foldable, so the user can fold a bucket. Eg. if the user clicks on the year 2026, it should toggle to expand/fold
+- **REQ-130** Use  cacheing of the photos meta data per bucket, to avoid scanning everytime the app is opened. Use fast lookup to identify any new photo and update the cache. 
+- **REQ-131** App is unresponsive while the photos are loading. Use async loading method to make the application responsive. 

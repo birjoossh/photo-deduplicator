@@ -65,8 +65,18 @@ final class PhotoKitLibraryService: NSObject, PhotoLibraryServicing, @unchecked 
         // Enumerate in pageSize chunks, calling onPage after each page.
         // This yields control back to callers (e.g. LibraryViewModel) after each page
         // so the UI can update incrementally (TDS-209, REQ-127).
+        //
+        // TASK-M5-003: `await Task.yield()` at the top of each iteration allows the
+        // cooperative scheduler to service UI run-loop events between pages, ensuring
+        // the main thread is not monopolized for large libraries (TDS-213, TDS-111).
+        // DEBUG-only assertion guards against future regressions that move this call to main.
         var offset = 0
         while offset < total {
+            // Yield to cooperative scheduler before processing each page (TDS-213, TDS-111).
+            await Task.yield()
+            // Guard against task cancellation between pages (TDS-194).
+            guard !Task.isCancelled else { return }
+            assert(!Thread.isMainThread, "fetchAssetsIncrementally must not run on the main thread (TDS-213)")
             let end = min(offset + pageSize, total)
             var page: [AssetSummary] = []
             page.reserveCapacity(end - offset)

@@ -150,6 +150,10 @@ final class ExplanationTagTests: XCTestCase {
 
     func testEngineEmitsNeutralRecommendationWhenScoresAreClose() async {
         // Two assets with nearly identical quality scores (same image, same dimensions).
+        // TASK-M6-001: After the fix, the RANKING confidenceBucket is still .neutral (margin = 0),
+        // because confidenceBucket governs explanation/labeling only (TDS-009, TDS-083).
+        // However, the group's SIMILARITY confidence is .medium (dHash floor 0.875 ≥ 0.82),
+        // so a deterministic keep IS chosen and keepAssetID is NOT nil (REQ-128, TDS-216).
         let images = [
             "a": Fixtures.gradient(),
             "b": Fixtures.gradient()
@@ -165,14 +169,15 @@ final class ExplanationTagTests: XCTestCase {
         let rec = group?.keepRecommendation
         XCTAssertNotNil(rec)
 
-        // When scores are identical, margin = 0 → neutral.
+        // The ranking confidenceBucket is still .neutral (margin = 0), governing labels only.
         if let rec {
-            // The confidence bucket should reflect minimal margin.
-            // With identical scores, margin = 0 → below neutralIfMarginBelow (0.05).
             XCTAssertEqual(rec.confidenceBucket, .neutral,
-                           "Identical-quality assets must produce a neutral recommendation")
-            XCTAssertNil(rec.keepAssetID,
-                         "Neutral recommendation must not specify a keepAssetID (REQ-086)")
+                           "Identical-quality assets must still produce a neutral RANKING confidence bucket (TDS-083)")
+            // TASK-M6-001: keepAssetID is now non-nil for dHash-formed groups.
+            // A deterministic tiebreak (byteSize → creationDate → id) picks a keep even when
+            // ranking is neutral. This is the correct REQ-128 behavior.
+            XCTAssertNotNil(rec.keepAssetID,
+                            "Confidently-duplicate group must have a keepAssetID even with equal quality (REQ-128, TASK-M6-001)")
         }
     }
 

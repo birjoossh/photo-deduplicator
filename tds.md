@@ -339,3 +339,43 @@ are the scope of **Milestone 4**.
 
 ### Milestone deliverable
 - **TDS-207** Milestone 4 closes the verified `REQ-024`, `REQ-047`, `REQ-050`/`REQ-086`, and `REQ-118` implementation gaps found after M1–M3 sign-off, plus the new user-feedback requirements `REQ-126` and `REQ-127`, each with re-verifiable test coverage that would have caught the original miss.
+
+## 18. User-Feedback Requirements (M5)
+
+Added 2026-06-22 from `prd.md` §16 user feedback `REQ-128`–`REQ-131`. These are the
+scope of **Milestone 5**. Each item below either ties new behavior to an existing
+contract or records that the requirement is already satisfied by a prior milestone.
+
+### Accept the best copy by default (`REQ-128`)
+- **TDS-210** When review results are presented, the default selection state must already **keep the best-shot copy** of each duplicate group and pre-select the remaining members for removal, so the user is shown "best copy accepted" without manual work. This is the behavior already delivered by confidence-aware preselection (`TDS-206`) layered on best-shot ranking (`TDS-079`–`TDS-083`) and the overridable review projection (`TDS-091`, `TDS-092`, `TDS-124`): the recommended keep is retained and only sufficiently-confident removals are pre-checked, never all members. `REQ-128` adds **no new pipeline behavior** beyond restating this default; it must remain covered by the existing `ConfidencePreselectionTests` / `KeepOverrideTests` so a regression that stopped defaulting to the best copy would fail. Ties `TDS-206`, `TDS-079`–`TDS-083`, `TDS-091`, `TDS-092`, `TDS-124`. (`REQ-128`)
+
+### Foldable time buckets (`REQ-129`)
+- **TDS-211** The time-bucket browser must let the user **fold/unfold a bucket** by tapping its header (e.g., tapping year `2026` toggles expand/collapse of that bucket's contents). Fold state is **presentation-only** and, like grid density (`TDS-196`), must never change selection (`TDS-195`), analysis results, or bucket aggregation (`TDS-193`). Fold state is per-bucket, keyed by the stable `PhotoBucket.id`, defaults to expanded, and must survive granularity/zoom changes within a session without resetting selection. The fold affordance must coexist with the existing tap-to-scan navigation (folding must be a distinct, discoverable control, not a hijack of the scan tap). Extends `TDS-192`, `TDS-193`; ties `TDS-195`, `TDS-196`, `TDS-200`. (`REQ-129`, `REQ-121`)
+
+### Persistent per-bucket metadata cache (`REQ-130`)
+- **TDS-212** The library/browse metadata (`AssetSummary` records and the per-bucket aggregation) must be **persisted across launches** so the app does not re-fetch and re-aggregate the entire library from PhotoKit every time it opens. On launch the browser must hydrate from the cache for an immediate display, then perform a **fast incremental reconciliation** against PhotoKit — using `observeChanges` (`PhotoLibraryServicing`) plus a local-identifier diff — to detect added / removed / modified assets and update only the delta (insert new, prune deleted via the existing `prune(keeping:)` contract, refresh changed by `modificationDate`). This is **distinct from** the per-asset derived-signal `AnalysisCache` (`TDS-110`), which caches dHash / quality / feature prints, not browse metadata; the two caches must remain separate responsibilities. Reconciliation must be deterministic and must not present stale buckets as scanned. Ties `TDS-059`–`TDS-063`, `TDS-110`, `TDS-194`; supports `REQ-047`, `REQ-127`. (`REQ-130`)
+
+### Responsive async loading (`REQ-131`)
+- **TDS-213** Library fetch, metadata reconciliation (`TDS-212`), bucket aggregation (`TDS-193`), and thumbnail decode must run **off the main actor** so the UI stays responsive while photos load — the main thread must not be blocked beyond the existing one-frame (16 ms) budget documented in `AnalysisConfig`. Incremental loading (`TDS-209`) and the metadata cache (`TDS-212`) must cooperate so first content appears promptly and subsequent work never freezes scrolling, taps, or the fold control (`TDS-211`). Cancellation must remain honored (`TDS-194`). Ties `TDS-111`, `TDS-194`, `TDS-209`; supports `REQ-127`. (`REQ-131`)
+
+### Milestone deliverable
+- **TDS-214** Milestone 5 delivers the `REQ-129`, `REQ-130`, and `REQ-131` user-feedback requirements (foldable buckets, persistent per-bucket metadata cache with incremental reconciliation, and fully async/responsive loading), each with re-verifiable test coverage. `REQ-128` is verified as already satisfied (`TDS-210`) and carries no new implementation task, only regression-guard coverage.
+
+## 19. Verified Gap: Default-Accept Defeated by Ranking-Margin Conflation (M6)
+
+Added 2026-06-23 after a user report that `REQ-128` ("accept the best copy by
+default") does not work in practice — the user must manually select a copy to
+keep. Post-M5 verification confirmed the gap and traced it to a conceptual
+conflation in preselection. The `TDS-210` claim that `REQ-128` was "already
+satisfied" was **wrong for the common duplicate case** and is corrected here.
+This is the scope of **Milestone 6**.
+
+### Root cause (`REQ-128`, `REQ-050`, `REQ-086`)
+- **TDS-215** Removal preselection and the default kept copy must be gated on the **group's similarity / duplicate confidence** (how sure the engine is the members are duplicates — `TDS-038`, derived from pairwise `closeness`/`PairConfidence`, mapped through `config` → `ui_confidence_buckets`), **not** on the best-shot **ranking margin** (the quality gap between the top two copies — `TDS-083`, `ranking.neutral_if_margin_below`). The current code computes `confidenceBucket = ConfidenceBucket.from(margin: topQuality − secondQuality)` and then both nulls the keep and empties `preCheckedIDs` whenever that margin `< neutral_if_margin_below` (`App/Engine/AnalysisEngine.swift` `buildDuplicateGroups`). For near-identical duplicates (bursts, re-saved copies — the product's core case) the two best copies have ~equal quality, so the margin ≈ 0 → `.neutral` → no keep, no preselection → the user must pick manually. This conflates ranking with grouping, violating `TDS-009`/`TDS-191` ("ranking ≠ grouping must stay separate"). The required behavior:
+  - When a group is **confidently a duplicate set**, always choose a **deterministic default keep** (highest quality; ties broken deterministically, e.g. largest `byteSize`, then newest `creationDate`, then `id`) **even when the ranking margin is neutral**, and pre-check every non-keep member so the best copy is accepted by default (`REQ-128`, `REQ-050`).
+  - When the group's **similarity confidence is insufficient** (genuinely uncertain that the members are duplicates), continue to suppress preselection and present a neutral state — preserving `REQ-086` (never present a probabilistic suggestion as certainty) and `TDS-206`.
+  - The ranking margin still governs **explanation/labeling only** (e.g. "clearly sharper" vs. "kept one for you — review"), never whether a default is accepted. `groupConfidence` (`AnalysisEngine.swift`, currently a quality-score proxy) must be sourced from similarity signals so the gate is meaningful.
+  - Test correction: `ConfidencePreselectionTests.testNeutralGroupHasNoPreCheckedIDs` (and any sibling) currently assert that **similar-quality duplicates** produce empty preselection — they encode the bug as correct and must be rewritten to assert a default keep + pre-checked non-keeps for confidently-duplicate groups, while a separate test holds the `REQ-086` guard for low-similarity-confidence groups. Ties `TDS-009`, `TDS-038`, `TDS-083`, `TDS-104`, `TDS-191`, `TDS-206`. (`REQ-128`, `REQ-050`, `REQ-086`)
+
+### Milestone deliverable
+- **TDS-216** Milestone 6 closes the `REQ-128`/`REQ-050` default-accept gap (`TDS-215`) with re-verifiable coverage that would have caught the original miss: a confidently-duplicate group of similar-quality copies must default to keeping one copy and pre-checking the rest, and the `REQ-086` neutral guard must be retained for low-similarity-confidence groups. Supersedes the `TDS-210` "already satisfied" assessment of `REQ-128`.

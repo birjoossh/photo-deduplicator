@@ -81,6 +81,10 @@ enum ConfidenceBucket: String, Sendable, Equatable, CaseIterable {
     ///
     /// The mapping uses only `neutralIfMarginBelow` and `confidentWinnerMargin`
     /// from `Thresholds` — no magic numbers here.
+    ///
+    /// This method governs **ranking explanation copy and labeling only** (TDS-083,
+    /// TDS-104). It must NOT gate preselection or the default kept copy — use
+    /// `from(closeness:)` for that (TDS-215, TDS-216).
     static func from(margin: Double) -> ConfidenceBucket {
         if margin < Thresholds.neutralIfMarginBelow {
             return .neutral
@@ -90,6 +94,29 @@ enum ConfidenceBucket: String, Sendable, Equatable, CaseIterable {
             // Between neutral and confident — use medium/low split at midpoint.
             let midpoint = (Thresholds.neutralIfMarginBelow + Thresholds.confidentWinnerMargin) / 2
             return margin >= midpoint ? .medium : .low
+        }
+    }
+
+    /// Derive the confidence bucket from a similarity closeness value [0, 1].
+    ///
+    /// Used to gate preselection and the default kept copy on the group's
+    /// duplicate-similarity confidence, NOT on the ranking-margin confidence
+    /// (TDS-215, TDS-216, REQ-128, REQ-050, REQ-086).
+    ///
+    /// Thresholds from `config/thresholds-v1.json` → `ui_confidence_buckets`:
+    /// - high:    closeness ≥ 0.92  (`Thresholds.confidenceBucketHighMin`)
+    /// - medium:  closeness ≥ 0.82  (`Thresholds.confidenceBucketMediumMin`)
+    /// - low:     closeness ≥ 0.70  (`Thresholds.confidenceBucketLowMin`)
+    /// - neutral: closeness < 0.70  (REQ-086 guard: suppress preselection)
+    static func from(closeness: Double) -> ConfidenceBucket {
+        if closeness >= Thresholds.confidenceBucketHighMin {
+            return .high
+        } else if closeness >= Thresholds.confidenceBucketMediumMin {
+            return .medium
+        } else if closeness >= Thresholds.confidenceBucketLowMin {
+            return .low
+        } else {
+            return .neutral
         }
     }
 }

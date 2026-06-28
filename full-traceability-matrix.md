@@ -64,7 +64,7 @@
 | REQ-047 | Show Year/Month buckets with status | TDS-172, TDS-089, TDS-090, TDS-204 | Bucket browser | M1 → M4 (reopened) | Integration |
 | REQ-048 | Analyze only selected bucket scope | TDS-055, TDS-064, TDS-172 | Asset scope / Pipeline | M1 | Integration |
 | REQ-049 | Present duplicate / near-duplicate / junk groups | TDS-015, TDS-017, TDS-089 | Review projection | M2 | Integration |
-| REQ-050 | Suggest keep candidates and preselect removals | TDS-079 to TDS-083, TDS-091, TDS-206 | Ranking / Review UX | M2 → M4 (reopened) | Unit + UX review |
+| REQ-050 | Suggest keep candidates and preselect removals | TDS-079 to TDS-083, TDS-091, TDS-206, TDS-215 | Ranking / Review UX | M2 → M4 → M6 (reopened) | Unit + UX review |
 | REQ-051 | Allow review and toggling | TDS-091, TDS-092, TDS-118, TDS-174 | Review UX | M1 | UX review |
 | REQ-052 | Final summary with count, bytes, paywall state | TDS-090, TDS-093, TDS-119, TDS-178 | Review projection | M2 | Integration |
 | REQ-053 | Explicit user confirmation | TDS-005, TDS-094, TDS-096 | Deletion orchestrator | M3 | Integration |
@@ -142,13 +142,37 @@
 | REQ-125 | Progressive per-cluster scan results | TDS-198, TDS-199, TDS-200, TDS-108, TDS-201, TDS-202, TDS-203 | Pipeline / Review UX | M2 → M4 (reopened) | Integration + perf |
 | REQ-126 | Screenshot/large-video junk detection configurable (on by default; preserves REQ-066/081) | TDS-208, TDS-084 to TDS-088, TDS-173 | Junk classifier / Settings | M4 | Unit + UX review |
 | REQ-127 | Incremental home-grid photo loading at app open | TDS-209, TDS-192, TDS-194 | Bucket browser / Library | M4 | Integration + perf |
+| REQ-128 | Accept the best copy by default in results | TDS-215, TDS-206, TDS-079 to TDS-083, TDS-091, TDS-124, TDS-210 | Ranking / Review UX | M4 (claimed) → M6 (reopened) | Unit + UX review |
+| REQ-129 | Foldable time buckets (tap header to expand/fold) | TDS-211, TDS-192, TDS-193, TDS-195, TDS-196 | Bucket browser | M5 | Unit + UX review |
+| REQ-130 | Persistent per-bucket metadata cache + incremental reconcile | TDS-212, TDS-059 to TDS-063, TDS-110, TDS-194 | Library / Bucket browser | M5 | Unit + integration |
+| REQ-131 | Async loading keeps app responsive | TDS-213, TDS-111, TDS-194, TDS-209 | Library / Performance | M5 | Integration + perf |
 
 ## Coverage Notes
 
-- All 127 `REQ-*` items are mapped at least once in this matrix (`REQ-126`, `REQ-127` added from §16 user feedback, 2026-06-22).
+- All 131 `REQ-*` items are mapped at least once in this matrix (`REQ-126`, `REQ-127` added from §16 user feedback, 2026-06-22; `REQ-128`–`REQ-131` added from §16 user feedback, 2026-06-22).
 - Future-scoped items remain intentionally mapped to architectural placeholders or explicit non-requirements where appropriate.
 - This file should be updated whenever a new `REQ-*` or `TDS-*` identifier is added.
 - **M4 reopenings (verification, 2026-06-22):** Post-M3 verification against the running app found four requirements marked complete that are not actually delivered. They are reopened under Milestone 4 with new tightening TDS items (`TDS-201`–`TDS-207`, tds.md §17): `REQ-024`/`REQ-125` (progressive results emit only after full ingest — blank-screen wait persists), `REQ-047` (no per-bucket scan-status or reclaimable estimate), `REQ-050`/`REQ-086` (removal preselection ignores confidence; neutral groups pre-check all members), and `REQ-118`/`TDS-117` (partial results discarded on cancel/interrupt). Prior `[x]` task status for `TASK-M2-010` is superseded by `TASK-M4-001`. M4 also carries two new §16 user-feedback requirements: `REQ-126` (junk detection user-configurable, on by default — preserves `REQ-066`/`REQ-081`) and `REQ-127` (incremental home-grid loading at app open).
+- **M5 user-feedback requirements (2026-06-22):** §16 added `REQ-128`–`REQ-131`. `REQ-128` (accept the best copy by default) is verified as **already satisfied** by M4 confidence-aware preselection (`TDS-206`) over best-shot ranking and the overridable review projection (`TDS-210`); it carries regression-guard coverage but no new task. `REQ-129` (foldable time buckets), `REQ-130` (persistent per-bucket metadata cache with incremental reconciliation), and `REQ-131` (async, responsive loading) are new and scoped to **Milestone 5** under tightening TDS items (`TDS-210`–`TDS-214`, tds.md §18).
+
+## M6 Task Attribution Index
+
+| TDS | Description | Owning task | Verification |
+|---|---|---|---|
+| TDS-215 | Gate preselection + default keep on similarity confidence, not ranking margin | TASK-M6-001 | Similar-quality duplicate group → default keep + non-keeps pre-checked; low-similarity group → no preselection |
+| TDS-216 | M6 milestone deliverable (closes REQ-128/REQ-050 default-accept gap) | M6 | Corrected ConfidencePreselectionTests + full suite green |
+
+**M6 reopening (verification, 2026-06-23):** A user reported `REQ-128` ("accept the best copy by default") does not work — the user must manually pick a copy to keep. Verification confirmed the gap: `AnalysisEngine.buildDuplicateGroups` derives the preselection `confidenceBucket` from the **best-shot ranking margin** (`topQuality − secondQuality`), so near-identical duplicates (equal-quality copies — the core case) fall to `.neutral`, nulling the keep and emptying `preCheckedIDs`. This conflates ranking with grouping (`TDS-009`/`TDS-191`). The earlier `TDS-210` assessment that `REQ-128` was already satisfied was incorrect and is superseded by `TDS-215`/`TDS-216` (tds.md §19). `REQ-128` and `REQ-050` are reopened under Milestone 6. The `REQ-086` neutral guard for genuinely low-similarity-confidence groups is preserved.
+
+## M5 Task Attribution Index
+
+| TDS | Description | Owning task | Verification |
+|---|---|---|---|
+| TDS-210 | Accept best copy by default (already satisfied; regression guard) | — (REQ-128, no new task) | ConfidencePreselectionTests / KeepOverrideTests still green |
+| TDS-211 | Foldable time buckets (presentation-only; never alters selection/analysis) | TASK-M5-001 | Fold toggle test; selection/analysis unchanged across fold |
+| TDS-212 | Persistent per-bucket metadata cache + incremental reconcile | TASK-M5-002 | Launch hydrates from cache; diff detects new/removed/changed |
+| TDS-213 | Async loading keeps UI responsive | TASK-M5-003 | Main-thread not blocked > one frame during load; cancellation honored |
+| TDS-214 | M5 milestone deliverable | M5 | All M5 tasks green |
 
 ## M4 Task Attribution Index
 
